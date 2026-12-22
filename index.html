@@ -1,0 +1,3067 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TreeWalk Sequencer - 確率的ツリー探索ドラムシーケンサー</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #131722;
+    --card: #191f2e;
+    --card-hover: #21293d;
+    --border: #252d40;
+    --border-light: #333e57;
+    --text: #e6ebf5;
+    --text-dim: #8b97b0;
+    --text-muted: #5c667d;
+
+    --d0: #f59e0b; /* Depth 0: Amber */
+    --d1: #10b981; /* Depth 1: Emerald */
+    --d2: #38bdf8; /* Depth 2: Sky Blue */
+    --d3: #a78bfa; /* Depth 3: Violet */
+    --d4: #fb7185; /* Depth 4+: Rose */
+
+    --accent: #38bdf8;
+    --danger: #f43f5e;
+    --font-sans: "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.4;
+    overflow: hidden;
+  }
+
+  .mono {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* スクロールバー */
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: #2c354c; border-radius: 4px; }
+  ::-webkit-scrollbar-thumb:hover { background: #3e4b6b; }
+
+  /* アプリ全体レイアウト */
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ==================== トップヘッダー ==================== */
+  .header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 8px 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+    z-index: 30;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    margin-right: 4px;
+  }
+  .brand-icon {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, rgba(245,158,11,0.22), rgba(56,189,248,0.22));
+    border: 1px solid var(--border-light);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .brand-title {
+    font-size: 15px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: #fff;
+    line-height: 1.1;
+  }
+  .brand-sub {
+    font-size: 10px;
+    color: var(--text-dim);
+  }
+
+  .h-group {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .h-sep {
+    width: 1px;
+    height: 24px;
+    background: var(--border);
+  }
+
+  /* ボタン共通 */
+  button, select, input[type="text"], input[type="number"] {
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding: 5px 10px;
+    background: var(--card);
+    border: 1px solid var(--border-light);
+    border-radius: 7px;
+    cursor: pointer;
+    transition: background 0.12s, border-color 0.12s, transform 0.06s;
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: var(--card-hover); border-color: #4a5778; }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn-sm { padding: 3px 8px; font-size: 11px; border-radius: 6px; }
+  .btn-primary {
+    background: #0284c7;
+    border-color: #38bdf8;
+    color: #fff;
+    font-weight: 700;
+  }
+  .btn-primary:hover:not(:disabled) { background: #0ea5e9; }
+  .btn-play {
+    background: #10b981;
+    border-color: #34d399;
+    color: #052e20;
+    font-weight: 700;
+    min-width: 82px;
+    padding: 6px 12px;
+  }
+  .btn-play:hover { background: #34d399; }
+  .btn-play.playing {
+    background: #f43f5e;
+    border-color: #fb7185;
+    color: #fff;
+  }
+  .btn-danger {
+    color: #fda4af;
+    border-color: rgba(244,63,94,0.4);
+    background: rgba(244,63,94,0.1);
+  }
+  .btn-danger:hover:not(:disabled) {
+    background: rgba(244,63,94,0.22);
+    border-color: #f43f5e;
+  }
+  .btn-active {
+    background: rgba(56,189,248,0.18);
+    border-color: #38bdf8;
+    color: #e0f2fe;
+  }
+
+  select, .input-text {
+    background: var(--bg);
+    border: 1px solid var(--border-light);
+    border-radius: 6px;
+    padding: 4px 8px;
+    outline: none;
+  }
+  select:focus, .input-text:focus {
+    border-color: var(--accent);
+  }
+
+  .ctrl-pill {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 3px 8px;
+  }
+  .ctrl-pill label {
+    font-size: 10px;
+    color: var(--text-dim);
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  input[type="range"] {
+    -webkit-appearance: none;
+    appearance: none;
+    background: transparent;
+    cursor: pointer;
+    height: 16px;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 4px;
+    background: #28324a;
+    border-radius: 2px;
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: #e6ebf5;
+    margin-top: -4px;
+    border: 1px solid #0b0e14;
+    box-shadow: 0 0 4px rgba(0,0,0,0.6);
+  }
+
+  /* 16ステップLEDバー */
+  .led-strip-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    padding: 4px 8px;
+  }
+  .led-strip {
+    display: flex;
+    gap: 2px;
+  }
+  .led {
+    width: 7px;
+    height: 12px;
+    border-radius: 2px;
+    background: #1f2738;
+    transition: background 0.04s, box-shadow 0.04s;
+  }
+  .led.beat { background: #2c3750; }
+  .led.on {
+    background: var(--accent);
+    box-shadow: 0 0 7px var(--accent);
+  }
+  .bar-badge {
+    font-size: 11px;
+    font-weight: 700;
+    color: #fff;
+    min-width: 44px;
+  }
+  .trans-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background: #1e2638;
+    border: 1px solid var(--border-light);
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+
+  /* ==================== メイン分割レイアウト ==================== */
+  .workspace {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* 左：縦ツリーキャンバス */
+  .tree-pane {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    border-right: 1px solid var(--border);
+    background: var(--bg);
+    position: relative;
+  }
+
+  .tree-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 12px;
+    background: rgba(19, 23, 34, 0.85);
+    border-bottom: 1px solid var(--border);
+    font-size: 11px;
+    color: var(--text-dim);
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .legend-depths {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .depth-dot {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 10px;
+    font-weight: 600;
+  }
+  .depth-dot i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: inline-block;
+  }
+
+  .tree-scroll {
+    flex: 1;
+    overflow: auto;
+    position: relative;
+    background:
+      radial-gradient(circle at 50% 0%, rgba(245,158,11,0.05), transparent 45%),
+      linear-gradient(180deg, #0b0e14 0%, #0d111a 100%);
+  }
+
+  .tree-stage {
+    position: relative;
+    min-width: 100%;
+    min-height: 100%;
+    transform-origin: top center;
+  }
+
+  /* 深さガイドライン */
+  .depth-guide {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px dashed rgba(255,255,255,0.07);
+    pointer-events: none;
+    z-index: 1;
+  }
+  .depth-guide-label {
+    position: sticky;
+    left: 8px;
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 4px;
+    background: rgba(11, 14, 20, 0.85);
+    transform: translateY(-50%);
+    margin-left: 8px;
+    letter-spacing: 0.03em;
+  }
+
+  /* SVG エッジ層 */
+  #treeSvg {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 2;
+  }
+
+  /* HTML ノードカード層 */
+  #nodesLayer {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 3;
+  }
+
+  .node-card {
+    position: absolute;
+    width: 158px;
+    height: 82px;
+    background: var(--card);
+    border: 1.5px solid var(--border-light);
+    border-radius: 10px;
+    padding: 6px 7px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.42);
+    transition: border-color 0.14s, box-shadow 0.18s, transform 0.12s, background 0.12s;
+    user-select: none;
+  }
+  .node-card:hover {
+    background: var(--card-hover);
+    transform: translateY(-1px);
+  }
+  .node-card.selected {
+    outline: 2px dashed rgba(255,255,255,0.85);
+    outline-offset: 2px;
+  }
+  .node-card.playing {
+    box-shadow: 0 0 0 2px var(--node-color), 0 0 22px var(--node-glow), 0 6px 20px rgba(0,0,0,0.55);
+    border-color: var(--node-color) !important;
+  }
+  .node-card.queued::after {
+    content: "次小節";
+    position: absolute;
+    top: -10px;
+    right: 6px;
+    font-size: 9px;
+    font-weight: 700;
+    background: #f59e0b;
+    color: #0b0e14;
+    padding: 1px 5px;
+    border-radius: 4px;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.5);
+  }
+  .node-card.preview-target {
+    box-shadow: 0 0 0 1.5px rgba(255,255,255,0.45), 0 0 14px var(--node-glow);
+  }
+
+  .node-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+  }
+  .node-name {
+    font-size: 11px;
+    font-weight: 700;
+    color: #f1f5f9;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex: 1;
+  }
+  .node-badges {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    flex-shrink: 0;
+  }
+  .chip {
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 4px;
+    border-radius: 3px;
+    letter-spacing: 0.02em;
+  }
+  .chip-depth {
+    color: #0b0e14;
+  }
+  .chip-src {
+    background: #0f141f;
+    border: 1px solid #303a52;
+    color: #94a3b8;
+  }
+  .chip-src.wav { border-color: #f59e0b; color: #fcd34d; }
+  .chip-src.midi { border-color: #a78bfa; color: #ddd6fe; }
+
+  /* ノード内ミニパターンプレビュー */
+  .node-mini-wrap {
+    position: relative;
+    height: 40px;
+    background: #0e131d;
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 5px;
+    overflow: hidden;
+    padding: 3px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .mini-grid {
+    display: grid;
+    grid-template-rows: repeat(6, 1fr);
+    gap: 1.5px;
+    height: 100%;
+    width: 100%;
+  }
+  .mini-row {
+    display: grid;
+    grid-template-columns: repeat(16, 1fr);
+    gap: 1.5px;
+  }
+  .mini-cell {
+    background: rgba(255,255,255,0.05);
+    border-radius: 1px;
+  }
+  .mini-cell.on { background: var(--node-color); opacity: 0.85; }
+  .mini-cell.accent { background: #fff; box-shadow: 0 0 3px var(--node-color); }
+  .mini-cell.ghost { background: var(--node-color); opacity: 0.38; }
+  .mini-playhead {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2px;
+    background: rgba(255,255,255,0.9);
+    box-shadow: 0 0 6px #fff;
+    pointer-events: none;
+    display: none;
+  }
+  .node-card.playing .mini-playhead {
+    display: block;
+  }
+  .mini-wave {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* ノード右下のクイック子追加ボタン */
+  .node-add-child {
+    position: absolute;
+    bottom: -10px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 9px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 99px;
+    background: var(--panel);
+    border: 1px solid var(--border-light);
+    color: var(--text-dim);
+    cursor: pointer;
+    opacity: 0;
+    transition: opacity 0.12s, background 0.12s, color 0.12s;
+    z-index: 5;
+  }
+  .node-card:hover .node-add-child,
+  .node-card.selected .node-add-child {
+    opacity: 1;
+  }
+  .node-add-child:hover {
+    background: var(--node-color);
+    color: #0b0e14;
+    border-color: var(--node-color);
+  }
+
+  /* エッジ上の確率ピル */
+  .edge-pill {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    font-size: 9.5px;
+    font-weight: 700;
+    padding: 1px 5px;
+    border-radius: 99px;
+    background: rgba(11, 14, 20, 0.92);
+    border: 1px solid #384460;
+    color: #e2e8f0;
+    pointer-events: none;
+    z-index: 4;
+    white-space: nowrap;
+  }
+  .edge-pill.up { border-color: #fbbf24; color: #fde68a; }
+  .edge-pill.down { border-color: #38bdf8; color: #bae6fd; }
+
+  /* ステイ時のリングアニメーション */
+  @keyframes stayPulse {
+    0% { transform: scale(1); opacity: 0.9; }
+    100% { transform: scale(1.16); opacity: 0; }
+  }
+  .stay-ring {
+    position: absolute;
+    inset: -5px;
+    border-radius: 14px;
+    border: 2px solid var(--node-color);
+    pointer-events: none;
+    animation: stayPulse 0.55s ease-out forwards;
+  }
+
+  /* 下部：探索履歴トレイル */
+  .history-bar {
+    flex-shrink: 0;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    padding: 7px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .history-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-dim);
+  }
+  .history-log {
+    font-size: 11px;
+    color: #bae6fd;
+  }
+  .history-trail {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+    min-height: 24px;
+  }
+  .trail-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 99px;
+    background: #1a2132;
+    border: 1px solid var(--pill-color);
+    color: #f1f5f9;
+    white-space: nowrap;
+  }
+  .trail-arrow {
+    font-size: 10px;
+    color: var(--text-dim);
+    font-weight: 700;
+  }
+
+  /* ==================== 右：インスペクター ==================== */
+  .inspector {
+    width: 440px;
+    max-width: 42vw;
+    min-width: 340px;
+    background: var(--panel);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .inspector-head {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--border);
+    background: #161b28;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .node-title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .node-color-bar {
+    width: 5px;
+    height: 26px;
+    border-radius: 3px;
+    flex-shrink: 0;
+  }
+  .node-title-row .input-text {
+    flex: 1;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .inspector-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  /* インスペクター・タブ */
+  .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+    flex-shrink: 0;
+  }
+  .tab-btn {
+    padding: 9px 10px;
+    background: transparent;
+    border: none;
+    border-bottom: 2px solid transparent;
+    color: var(--text-dim);
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: color 0.12s, background 0.12s, border-color 0.12s;
+  }
+  .tab-btn:hover { color: var(--text); background: rgba(255,255,255,0.02); }
+  .tab-btn.active {
+    color: #fff;
+    background: var(--panel);
+    border-bottom-color: var(--accent);
+  }
+
+  .inspector-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: 12px 14px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .section-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .section-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-dim);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* ソース切替ピル */
+  .seg-group {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .seg-btn {
+    padding: 5px 6px;
+    font-size: 11px;
+    font-weight: 600;
+    background: transparent;
+    border: none;
+    border-radius: 6px;
+    color: var(--text-dim);
+    cursor: pointer;
+  }
+  .seg-btn.active {
+    background: #25304a;
+    color: #fff;
+  }
+
+  /* 16ステップシーケンサーグリッド */
+  .seq-grid-wrap {
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .seq-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 340px;
+  }
+  .seq-nums {
+    display: grid;
+    grid-template-columns: 46px repeat(16, 1fr);
+    gap: 2px;
+    font-size: 9px;
+    color: var(--text-muted);
+    text-align: center;
+  }
+  .seq-nums span.beat-start { color: var(--text-dim); font-weight: 700; }
+  .seq-row {
+    display: grid;
+    grid-template-columns: 46px repeat(16, 1fr);
+    gap: 2px;
+    align-items: center;
+  }
+  .track-lbl {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-right: 4px;
+    font-size: 10px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .mute-btn {
+    width: 17px;
+    height: 17px;
+    font-size: 9px;
+    font-weight: 700;
+    border-radius: 3px;
+    border: 1px solid var(--border-light);
+    background: var(--bg);
+    color: var(--text-dim);
+    cursor: pointer;
+  }
+  .mute-btn.muted {
+    background: rgba(244,63,94,0.25);
+    border-color: #f43f5e;
+    color: #fda4af;
+  }
+  .step-btn {
+    height: 24px;
+    border-radius: 4px;
+    background: #101521;
+    border: 1px solid #222b40;
+    cursor: pointer;
+    position: relative;
+    transition: transform 0.05s, background 0.08s;
+  }
+  .step-btn.beat-start { border-left: 2px solid #35415e; }
+  .step-btn:hover { border-color: #4f6087; }
+  .step-btn.v1 { /* Ghost */
+    background: rgba(56, 189, 248, 0.30);
+    border-color: rgba(56, 189, 248, 0.55);
+  }
+  .step-btn.v2 { /* Normal */
+    background: var(--accent);
+    border-color: #7dd3fc;
+  }
+  .step-btn.v3 { /* Accent */
+    background: #fbbf24;
+    border-color: #fef08a;
+    box-shadow: 0 0 7px rgba(251,191,36,0.55);
+  }
+  .step-btn.col-now {
+    box-shadow: inset 0 0 0 2px rgba(255,255,255,0.85);
+  }
+
+  .util-bar {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+  .tiny-legend {
+    font-size: 10px;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .tiny-legend i {
+    display: inline-block;
+    width: 9px;
+    height: 9px;
+    border-radius: 2px;
+    vertical-align: middle;
+    margin-right: 3px;
+  }
+
+  /* WAV / MIDI ドロップゾーン */
+  .dropzone {
+    border: 1.5px dashed var(--border-light);
+    border-radius: 9px;
+    padding: 16px 12px;
+    text-align: center;
+    background: var(--bg);
+    cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .dropzone:hover, .dropzone.dragover {
+    border-color: var(--accent);
+    background: rgba(56,189,248,0.06);
+  }
+  .wave-canvas {
+    width: 100%;
+    height: 76px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    display: block;
+  }
+
+  /* 確率スライダー & バー */
+  .prob-row {
+    display: grid;
+    grid-template-columns: 118px 1fr 40px;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+  }
+  .prob-bar-stack {
+    display: flex;
+    height: 16px;
+    border-radius: 5px;
+    overflow: hidden;
+    background: var(--bg);
+    border: 1px solid var(--border);
+  }
+  .prob-seg {
+    height: 100%;
+    transition: width 0.15s;
+  }
+  .prob-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 10px;
+    color: var(--text-dim);
+  }
+  .prob-legend span b { color: var(--text); }
+
+  .toggle-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    cursor: pointer;
+    user-select: none;
+  }
+  .note-box {
+    font-size: 10.5px;
+    color: var(--text-dim);
+    background: rgba(56,189,248,0.06);
+    border: 1px solid rgba(56,189,248,0.2);
+    border-radius: 6px;
+    padding: 6px 8px;
+  }
+
+  /* トースト */
+  #toast {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%) translateY(16px);
+    background: #1f273a;
+    border: 1px solid #3c4a6b;
+    color: #fff;
+    padding: 7px 14px;
+    border-radius: 99px;
+    font-size: 12px;
+    box-shadow: 0 10px 24px rgba(0,0,0,0.5);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s, transform 0.2s;
+    z-index: 100;
+  }
+  #toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  @media (max-width: 980px) {
+    html, body { overflow: auto; height: auto; }
+    .app { height: auto; min-height: 100vh; }
+    .workspace { flex-direction: column; overflow: visible; }
+    .tree-pane { border-right: none; border-bottom: 1px solid var(--border); min-height: 460px; }
+    .inspector { width: 100%; max-width: 100%; min-width: 0; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- ==================== 1. トップヘッダー ==================== -->
+  <header class="header">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+          <path d="M12 4v6M12 10l-6 7M12 10l6 7" stroke="#64748b" stroke-width="2" stroke-linecap="round"/>
+          <circle cx="12" cy="4" r="2.6" fill="#f59e0b"/>
+          <circle cx="6" cy="18" r="2.6" fill="#10b981"/>
+          <circle cx="18" cy="18" r="2.6" fill="#38bdf8"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">TreeWalk</div>
+        <div class="brand-sub">確率的ツリー探索ドラムシーケンサー</div>
+      </div>
+    </div>
+
+    <div class="h-sep"></div>
+
+    <!-- 再生・停止・ルート復帰 -->
+    <div class="h-group">
+      <button id="playBtn" class="btn btn-play" title="再生 / 停止 (Space)">▶ 再生</button>
+      <button id="jumpRootBtn" class="btn" title="次の小節でRootへ戻る">⌂ Root</button>
+      <button id="modeBtn" class="btn btn-active" title="自動探索と現在ノード固定を切替">↻ オート探索</button>
+    </div>
+
+    <!-- BPM・Swing -->
+    <div class="h-group">
+      <div class="ctrl-pill">
+        <label for="bpmInput">BPM</label>
+        <input id="bpmSlider" type="range" min="60" max="180" value="124" style="width:76px">
+        <input id="bpmInput" class="input-text mono" type="number" min="60" max="180" value="124" style="width:52px; padding:2px 4px; text-align:center;">
+      </div>
+      <div class="ctrl-pill">
+        <label for="swingSlider">SWING</label>
+        <input id="swingSlider" type="range" min="0" max="40" value="12" style="width:56px">
+        <span id="swingVal" class="mono" style="width:28px; text-align:right; font-size:11px;">12%</span>
+      </div>
+    </div>
+
+    <!-- 16ステップ進行LED & Bar -->
+    <div class="led-strip-wrap">
+      <div id="ledStrip" class="led-strip"></div>
+      <span id="barCounter" class="bar-badge mono">Bar 01</span>
+      <span id="transBadge" class="trans-badge">待機中</span>
+    </div>
+
+    <!-- プリセット / 保存・読込 / 音量 -->
+    <div class="h-group" style="margin-left:auto;">
+      <select id="presetSelect" title="プリセットを選択">
+        <option value="breakbeat">ブレイクビーツ探索</option>
+        <option value="techno">ミニマル・テクノ</option>
+        <option value="lofi">ローファイ・ヒップホップ</option>
+      </select>
+      <button id="saveJsonBtn" class="btn btn-sm">JSON保存</button>
+      <button id="loadJsonBtn" class="btn btn-sm">JSON読込</button>
+      <input id="loadJsonInput" type="file" accept=".json" style="display:none">
+      <div class="ctrl-pill">
+        <label>VOL</label>
+        <input id="volSlider" type="range" min="0" max="120" value="85" style="width:56px">
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== メインワークスペース ==================== -->
+  <div class="workspace">
+
+    <!-- 2. 左：縦ツリー・エクスプローラー -->
+    <section class="tree-pane">
+      <div class="tree-toolbar">
+        <div class="legend-depths">
+          <span class="depth-dot" style="color:var(--d0)"><i style="background:var(--d0)"></i>D0 Root</span>
+          <span class="depth-dot" style="color:var(--d1)"><i style="background:var(--d1)"></i>D1</span>
+          <span class="depth-dot" style="color:var(--d2)"><i style="background:var(--d2)"></i>D2</span>
+          <span class="depth-dot" style="color:var(--d3)"><i style="background:var(--d3)"></i>D3</span>
+          <span class="depth-dot" style="color:var(--d4)"><i style="background:var(--d4)"></i>D4+</span>
+          <span style="color:var(--text-muted); margin-left:4px;">クリック: 編集選択 / ダブルクリック: 次小節ジャンプ</span>
+        </div>
+        <div class="h-group">
+          <button id="zoomOutBtn" class="btn btn-sm">−</button>
+          <span id="zoomLabel" class="mono" style="width:36px; text-align:center;">100%</span>
+          <button id="zoomInBtn" class="btn btn-sm">＋</button>
+          <button id="zoomFitBtn" class="btn btn-sm">フィット</button>
+        </div>
+      </div>
+
+      <div id="treeScroll" class="tree-scroll">
+        <div id="treeStage" class="tree-stage">
+          <div id="depthGuides"></div>
+          <svg id="treeSvg"></svg>
+          <div id="nodesLayer"></div>
+        </div>
+      </div>
+
+      <!-- 探索履歴トレイル -->
+      <div class="history-bar">
+        <div class="history-head">
+          <span>探索履歴トレイル（最新14小節）</span>
+          <span id="decisionLog" class="history-log mono">再生すると探索ログが表示されます</span>
+        </div>
+        <div id="historyTrail" class="history-trail"></div>
+      </div>
+    </section>
+
+    <!-- 3. 右：インスペクター -->
+    <aside class="inspector">
+      <!-- 選択ノード共通ヘッダー -->
+      <div class="inspector-head">
+        <div class="node-title-row">
+          <div id="inspColorBar" class="node-color-bar"></div>
+          <input id="inspNameInput" class="input-text" type="text" placeholder="ノード名">
+          <span id="inspDepthChip" class="chip chip-depth mono">D0</span>
+        </div>
+        <div class="inspector-actions">
+          <button id="inspJumpBtn" class="btn btn-sm btn-primary">次小節でここへ移動</button>
+          <button id="inspAddChildBtn" class="btn btn-sm">＋ 子を追加</button>
+          <button id="inspDupChildBtn" class="btn btn-sm">複製して子へ</button>
+          <button id="inspDeleteBtn" class="btn btn-sm btn-danger">削除</button>
+        </div>
+      </div>
+
+      <!-- タブ切替 -->
+      <div class="tabs">
+        <button id="tabPattern" class="tab-btn active">パターン編集 (16step / WAV / MIDI)</button>
+        <button id="tabProb" class="tab-btn">探索確率・分岐</button>
+      </div>
+
+      <div class="inspector-body">
+
+        <!-- ===== タブ1: パターン編集 ===== -->
+        <div id="panelPattern" style="display:flex; flex-direction:column; gap:12px;">
+          <div class="section-card">
+            <div class="section-title">
+              <span>音源ソース</span>
+              <span id="inspSourceBadge" class="chip chip-src">SYNTH</span>
+            </div>
+            <div class="seg-group">
+              <button data-src="synth" class="seg-btn active">内蔵ドラム (16-step)</button>
+              <button data-src="wav" class="seg-btn">WAV / 音声</button>
+              <button data-src="midi" class="seg-btn">MIDI (.mid)</button>
+            </div>
+          </div>
+
+          <!-- 内蔵16ステップ -->
+          <div id="srcSynthPanel" class="section-card">
+            <div class="section-title">
+              <span>6トラック × 16ステップ</span>
+              <div class="tiny-legend">
+                <span><i style="background:rgba(56,189,248,0.35);border:1px solid #38bdf8;"></i>G</span>
+                <span><i style="background:#38bdf8;"></i>N</span>
+                <span><i style="background:#fbbf24;"></i>A</span>
+              </div>
+            </div>
+            <div class="seq-grid-wrap">
+              <div id="seqGrid" class="seq-grid"></div>
+            </div>
+            <div style="font-size:10px; color:var(--text-muted);">
+              クリック: ON/OFF ／ Shift+クリック・右クリック: アクセント → ゴースト → OFF
+            </div>
+            <div class="util-bar">
+              <button id="patClearBtn" class="btn btn-sm">クリア</button>
+              <button id="patRandBtn" class="btn btn-sm">ランダム生成</button>
+              <button id="patCopyBtn" class="btn btn-sm">コピー</button>
+              <button id="patPasteBtn" class="btn btn-sm">ペースト</button>
+              <button id="patRotLBtn" class="btn btn-sm">←回転</button>
+              <button id="patRotRBtn" class="btn btn-sm">回転→</button>
+              <button id="pat4FloorBtn" class="btn btn-sm">4つ打ち</button>
+              <button id="patFillBtn" class="btn btn-sm">フィル化</button>
+            </div>
+          </div>
+
+          <!-- WAV / 音声アップロード -->
+          <div id="srcWavPanel" class="section-card" style="display:none;">
+            <div class="section-title">
+              <span>WAV / 音声ループ設定</span>
+              <span id="wavInfoBadge" class="mono" style="font-size:10px; color:var(--text-dim);">未読み込み</span>
+            </div>
+            <div id="wavDropzone" class="dropzone">
+              <div style="font-weight:700; margin-bottom:3px;">音声ファイルをドロップ または クリック</div>
+              <div style="font-size:10.5px; color:var(--text-dim);">対応形式: .wav / .mp3 / .ogg / .m4a</div>
+              <input id="wavFileInput" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a" style="display:none">
+            </div>
+            <canvas id="wavCanvas" class="wave-canvas" width="380" height="76"></canvas>
+            <label class="toggle-row">
+              <input id="wavStretchChk" type="checkbox" checked>
+              <span>1小節にストレッチ同期（BPM追従）</span>
+            </label>
+            <div class="prob-row" style="grid-template-columns: 74px 1fr 42px;">
+              <span>音量</span>
+              <input id="wavVolSlider" type="range" min="0" max="150" value="100">
+              <span id="wavVolLabel" class="mono" style="text-align:right;">100%</span>
+            </div>
+            <div class="util-bar">
+              <button id="wavPreviewBtn" class="btn btn-sm btn-primary">▶ 試聴再生</button>
+              <button id="wavRemoveBtn" class="btn btn-sm btn-danger">削除して内蔵に戻す</button>
+            </div>
+            <div class="note-box">アップロードした音声データはブラウザ内（ローカルメモリ）のみで処理され、外部へ送信されません。</div>
+          </div>
+
+          <!-- MIDI インポート -->
+          <div id="srcMidiPanel" class="section-card" style="display:none;">
+            <div class="section-title">
+              <span>Standard MIDI (.mid) インポート</span>
+              <span id="midiInfoBadge" class="mono" style="font-size:10px; color:var(--text-dim);">未読み込み</span>
+            </div>
+            <div id="midiDropzone" class="dropzone">
+              <div style="font-weight:700; margin-bottom:3px;">MIDIファイルをドロップ または クリック</div>
+              <div style="font-size:10.5px; color:var(--text-dim);">SMF Format 0/1 対応（先頭1小節を16ステップに変換）</div>
+              <input id="midiFileInput" type="file" accept=".mid,.midi" style="display:none">
+            </div>
+            <div id="midiSummary" class="note-box" style="display:none;"></div>
+            <div class="util-bar">
+              <button id="midiApplyBtn" class="btn btn-sm btn-primary" disabled>内蔵16ステップに取り込んで編集</button>
+              <button id="midiSampleBtn" class="btn btn-sm">サンプルMIDIダウンロード</button>
+              <button id="midiClearBtn" class="btn btn-sm btn-danger">クリア</button>
+            </div>
+            <div class="note-box">GMドラムノート対応: BD(35/36), SD(38/40), CH(42/44), OH(46), CP(37/39), TM(その他タム/パーカス)。未対応ノートは TM に割り当てられます。</div>
+          </div>
+        </div>
+
+        <!-- ===== タブ2: 探索確率・分岐 ===== -->
+        <div id="panelProb" style="display:none; flex-direction:column; gap:12px;">
+          <div class="section-card">
+            <div class="section-title">
+              <span>確率設定の対象</span>
+              <span id="probScopeLabel" class="chip chip-src">グローバル</span>
+            </div>
+            <div class="seg-group" style="grid-template-columns: 1fr 1fr;">
+              <button id="probUseGlobalBtn" class="seg-btn active">グローバル設定を使う</button>
+              <button id="probUseCustomBtn" class="seg-btn">このノード独自で上書き</button>
+            </div>
+
+            <div class="prob-row">
+              <span>↓ 子ノードへ進む</span>
+              <input id="wChildSlider" type="range" min="0" max="100" value="45">
+              <span id="wChildVal" class="mono" style="text-align:right;">45</span>
+            </div>
+            <div class="prob-row">
+              <span>↑ 親ノードへ戻る</span>
+              <input id="wParentSlider" type="range" min="0" max="100" value="30">
+              <span id="wParentVal" class="mono" style="text-align:right;">30</span>
+            </div>
+            <div class="prob-row">
+              <span>↻ 同じノードに留まる</span>
+              <input id="wStaySlider" type="range" min="0" max="100" value="25">
+              <span id="wStayVal" class="mono" style="text-align:right;">25</span>
+            </div>
+            <div class="prob-row">
+              <span>⇄ 兄弟ノードへ移動</span>
+              <input id="wSiblingSlider" type="range" min="0" max="100" value="0">
+              <span id="wSiblingVal" class="mono" style="text-align:right;">0</span>
+            </div>
+          </div>
+
+          <div class="section-card">
+            <div class="section-title">
+              <span>選択ノードでの実効遷移確率（自動正規化）</span>
+            </div>
+            <div class="prob-bar-stack">
+              <div id="pBarChild" class="prob-seg" style="background:#38bdf8; width:0%"></div>
+              <div id="pBarParent" class="prob-seg" style="background:#f59e0b; width:0%"></div>
+              <div id="pBarStay" class="prob-seg" style="background:#10b981; width:0%"></div>
+              <div id="pBarSibling" class="prob-seg" style="background:#a78bfa; width:0%"></div>
+            </div>
+            <div id="probEffectiveText" class="prob-legend mono"></div>
+            <div id="probTopologyNote" class="note-box" style="display:none;"></div>
+          </div>
+
+          <div id="branchWeightsCard" class="section-card" style="display:none;">
+            <div class="section-title">
+              <span>子ノード分岐ウェイト</span>
+              <span style="font-size:10px; color:var(--text-muted);">子を選ぶ際の配分</span>
+            </div>
+            <div id="branchWeightsList" style="display:flex; flex-direction:column; gap:7px;"></div>
+          </div>
+
+          <div class="section-card">
+            <label class="toggle-row">
+              <input id="previewRollChk" type="checkbox" checked>
+              <span>探索結果を事前に決定して予告ハイライトする（12ステップ目）</span>
+            </label>
+          </div>
+        </div>
+
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+  'use strict';
+
+  // ==================== 定数・カラー ====================
+  const TRACKS = [
+    { id: 'BD', name: 'BD', full: 'Kick' },
+    { id: 'SD', name: 'SD', full: 'Snare' },
+    { id: 'CH', name: 'CH', full: 'Closed Hat' },
+    { id: 'OH', name: 'OH', full: 'Open Hat' },
+    { id: 'CP', name: 'CP', full: 'Clap/Rim' },
+    { id: 'TM', name: 'TM', full: 'Tom/Perc' }
+  ];
+
+  const DEPTH_COLORS = [
+    { hex: '#f59e0b', glow: 'rgba(245, 158, 11, 0.45)', label: 'Depth 0 (Root)' },
+    { hex: '#10b981', glow: 'rgba(16, 185, 129, 0.45)', label: 'Depth 1' },
+    { hex: '#38bdf8', glow: 'rgba(56, 189, 248, 0.45)', label: 'Depth 2' },
+    { hex: '#a78bfa', glow: 'rgba(167, 139, 250, 0.45)', label: 'Depth 3' },
+    { hex: '#fb7185', glow: 'rgba(251, 113, 133, 0.45)', label: 'Depth 4+' }
+  ];
+  const getDepthColor = d => DEPTH_COLORS[Math.min(d, DEPTH_COLORS.length - 1)];
+
+  const NODE_W = 158;
+  const NODE_H = 82;
+  const H_GAP = 24;
+  const LEVEL_H = 148;
+  const TOP_PAD = 56;
+  const BOTTOM_PAD = 64;
+  const SIDE_PAD = 60;
+
+  // ==================== パターン生成ヘルパー ====================
+  // 文字列 "x...X...g..." (x=Normal(2), X=Accent(3), g=Ghost(1), .=0) から16要素配列へ
+  function p(str) {
+    const out = new Array(16).fill(0);
+    for (let i = 0; i < 16 && i < str.length; i++) {
+      const c = str[i];
+      if (c === 'x' || c === '1') out[i] = 2;
+      else if (c === 'X' || c === '3') out[i] = 3;
+      else if (c === 'g' || c === 'G') out[i] = 1;
+    }
+    return out;
+  }
+
+  function emptyPattern() {
+    return Array.from({ length: 6 }, () => new Array(16).fill(0));
+  }
+
+  function clonePattern(pat) {
+    return pat.map(r => r.slice());
+  }
+
+  function makeNode(id, name, parentId, pattern, opts = {}) {
+    return {
+      id,
+      name,
+      parentId,
+      children: [],
+      source: 'synth', // 'synth' | 'wav' | 'midi'
+      pattern: pattern || emptyPattern(),
+      midiPattern: null,
+      midiMeta: null,
+      wav: null, // { name, buffer, duration, volume: 1, stretch: true, peaks: [] }
+      customWeights: opts.customWeights || null, // { child, parent, stay, sibling }
+      branchWeight: opts.branchWeight ?? 50
+    };
+  }
+
+  // ==================== 状態 ====================
+  const state = {
+    nodes: {},         // id -> node
+    rootId: null,
+    currentId: null,   // 現在再生中ノード
+    selectedId: null,  // インスペクター編集対象
+    queuedId: null,    // 手動次小節ジャンプ予約
+    previewNextId: null, // 事前ロール予告先
+    autoWalk: true,
+    previewRoll: true,
+    bpm: 124,
+    swing: 12,
+    volume: 0.85,
+    mutedTracks: [false, false, false, false, false, false],
+    globalWeights: { child: 45, parent: 30, stay: 25, sibling: 0 },
+    isPlaying: false,
+    barCount: 1,
+    currentStep: -1,
+    history: [],       // [{ id, name, depth, dir }]
+    lastDecision: '待機中',
+    lastTransDir: '',
+    clipboardPattern: null,
+    zoom: 1,
+    idSeq: 100
+  };
+
+  // ==================== 3つの内蔵プリセット ====================
+  function buildPreset(key) {
+    state.nodes = {};
+    state.history = [];
+    state.queuedId = null;
+    state.previewNextId = null;
+    state.idSeq = 100;
+
+    const add = (id, name, parentId, pat, bw = 50) => {
+      const n = makeNode(id, name, parentId, pat, { branchWeight: bw });
+      state.nodes[id] = n;
+      if (parentId && state.nodes[parentId]) {
+        state.nodes[parentId].children.push(id);
+      }
+      return n;
+    };
+
+    if (key === 'breakbeat') {
+      state.bpm = 124; state.swing = 12;
+      state.globalWeights = { child: 45, parent: 30, stay: 25, sibling: 0 };
+      state.rootId = 'root';
+      add('root', 'Root: Pulse', null, [
+        p('X.......x.......'),
+        p('................'),
+        p('..x...x...x...x.'),
+        p('................'),
+        p('................'),
+        p('................')
+      ]);
+      add('a', 'A: 8-Beat', 'root', [
+        p('X...x...X...x...'),
+        p('....X.......X...'),
+        p('x.x.x.x.x.x.x.x.'),
+        p('..............x.'),
+        p('................'),
+        p('................')
+      ], 60);
+      add('b', 'B: Syncopated', 'root', [
+        p('X..x..x...x.....'),
+        p('....X..g....X...'),
+        p('x.x.x.x.x.x.x...'),
+        p('..............x.'),
+        p('..g...g...g...g.'),
+        p('................')
+      ], 40);
+      add('a1', 'A1: Driving 16th', 'a', [
+        p('X.....x.X..x....'),
+        p('....X..g....X..g'),
+        p('xggxxggxxggxxggx'),
+        p('......x.......x.'),
+        p('................'),
+        p('................')
+      ], 55);
+      add('a2', 'A2: Half-Time', 'a', [
+        p('X..x......x.....'),
+        p('........X.......'),
+        p('x.x.x.x.x.x.x.x.'),
+        p('....x.......x...'),
+        p('............g...'),
+        p('................')
+      ], 45);
+      add('b1', 'B1: Rim Groove', 'b', [
+        p('X.....x...X.....'),
+        p('....x..g....x...'),
+        p('x.g.x.x.x.g.x.x.'),
+        p('..x.......x.....'),
+        p('..x...x...x..x..'),
+        p('................')
+      ], 55);
+      add('b2', 'B2: Electro Clap', 'b', [
+        p('X..x..x...x..x..'),
+        p('....X.......X...'),
+        p('x.x.x.x.x.x.x.x.'),
+        p('..........x.....'),
+        p('....X.......X.x.'),
+        p('................')
+      ], 45);
+      add('a1a', 'A1a: Tom Fill', 'a1', [
+        p('X.......x...X...'),
+        p('....X..x.x.x.xXX'),
+        p('x.x.x.x.x.......'),
+        p('..............X.'),
+        p('................'),
+        p('......x.x.X.xx..')
+      ]);
+      add('b1a', 'B1a: Dense Break', 'b1', [
+        p('X.x...xX..x.x...'),
+        p('....X.g..g..X.gx'),
+        p('xxgxxxggxxgxxxgg'),
+        p('..x.......x...x.'),
+        p('..g...X...g...x.'),
+        p('.......x.....x..')
+      ]);
+    } else if (key === 'techno') {
+      state.bpm = 128; state.swing = 4;
+      state.globalWeights = { child: 42, parent: 28, stay: 30, sibling: 0 };
+      state.rootId = 'root';
+      add('root', 'Root: Sub Kick', null, [
+        p('X...X...X...X...'),
+        p('................'),
+        p('................'),
+        p('................'),
+        p('................'),
+        p('................')
+      ]);
+      add('a', 'A: Offbeat Hat', 'root', [
+        p('X...X...X...X...'),
+        p('................'),
+        p('..x...x...x...x.'),
+        p('..g...g...g...g.'),
+        p('................'),
+        p('................')
+      ], 55);
+      add('b', 'B: Clap Pulse', 'root', [
+        p('X...X...X...X...'),
+        p('................'),
+        p('x...x...x...x...'),
+        p('................'),
+        p('....X.......X...'),
+        p('................')
+      ], 45);
+      add('a1', 'A1: Shuffle Hat', 'a', [
+        p('X...X...X...X...'),
+        p('................'),
+        p('xgxggxxgxgxggxxg'),
+        p('..x...x...x...x.'),
+        p('................'),
+        p('................')
+      ], 55);
+      add('a2', 'A2: Percussion', 'a', [
+        p('X...X...X...X...'),
+        p('................'),
+        p('..x...x...x...x.'),
+        p('................'),
+        p('...g..g....g..g.'),
+        p('..x..x..x.x..x..')
+      ], 45);
+      add('b1', 'B1: Dub Rim', 'b', [
+        p('X...X...X..gX...'),
+        p('................'),
+        p('x.x.x.x.x.x.x.x.'),
+        p('..x.......x.....'),
+        p('..x.X..g....X.x.'),
+        p('...g..g...g..g..')
+      ]);
+      add('a1a', 'A1a: Peak Build', 'a1', [
+        p('X...X...X...X.x.'),
+        p('..g...g.x.x.xXX.'),
+        p('xxxxxxxxxxXXXXXX'),
+        p('..x...x...x...X.'),
+        p('....X.......X...'),
+        p('......x..x..x.x.')
+      ]);
+    } else if (key === 'lofi') {
+      state.bpm = 86; state.swing = 22;
+      state.globalWeights = { child: 40, parent: 35, stay: 25, sibling: 0 };
+      state.rootId = 'root';
+      add('root', 'Root: Sparse Pulse', null, [
+        p('X.........x.....'),
+        p('................'),
+        p('x...x...x...x...'),
+        p('................'),
+        p('................'),
+        p('................')
+      ]);
+      add('a', 'A: Boom Bap', 'root', [
+        p('X......x..X.....'),
+        p('....X.......X...'),
+        p('x.x.x.x.x.x.x.x.'),
+        p('................'),
+        p('................'),
+        p('................')
+      ], 55);
+      add('b', 'B: Dusty Rim', 'root', [
+        p('X..g...x..x.....'),
+        p('....x.......x...'),
+        p('x.g.x.g.x.g.x.g.'),
+        p('..............g.'),
+        p('....X..g....X...'),
+        p('................')
+      ], 45);
+      add('a1', 'A1: Ghost Snare', 'a', [
+        p('X......x..X..g..'),
+        p('..g.X..g.g..X..g'),
+        p('x.x.x.x.x.x.x.x.'),
+        p('................'),
+        p('................'),
+        p('................')
+      ], 50);
+      add('a2', 'A2: Double Kick', 'a', [
+        p('X..X...x..X.x...'),
+        p('....X.......X...'),
+        p('x.x.x.x.x.x.x.x.'),
+        p('......x.........'),
+        p('................'),
+        p('................')
+      ], 50);
+      add('b1', 'B1: Laid-back OH', 'b', [
+        p('X.....x...X.....'),
+        p('....X.......X..g'),
+        p('x.x...x.x.x...x.'),
+        p('....x.......x...'),
+        p('..g.......g.....'),
+        p('................')
+      ]);
+      add('a1a', 'A1a: Break Drop', 'a1', [
+        p('X..x..x...x.....'),
+        p('....X.g..x.xXXx.'),
+        p('x.x.x.x.x.......'),
+        p('..............x.'),
+        p('....g.......X...'),
+        p('.......x..x..x..')
+      ]);
+    }
+
+    state.currentId = state.rootId;
+    state.selectedId = state.rootId;
+    state.barCount = 1;
+    state.history = [{ id: state.rootId, name: state.nodes[state.rootId].name, depth: 0, dir: 'start' }];
+
+    document.getElementById('bpmSlider').value = state.bpm;
+    document.getElementById('bpmInput').value = state.bpm;
+    document.getElementById('swingSlider').value = state.swing;
+    document.getElementById('swingVal').textContent = state.swing + '%';
+
+    renderAll();
+  }
+
+  // ==================== 木構造ヘルパー ====================
+  function getDepth(id) {
+    let d = 0;
+    let cur = state.nodes[id];
+    while (cur && cur.parentId && state.nodes[cur.parentId]) {
+      d++;
+      cur = state.nodes[cur.parentId];
+      if (d > 20) break;
+    }
+    return d;
+  }
+
+  function getMaxDepth() {
+    let maxD = 0;
+    Object.keys(state.nodes).forEach(id => {
+      const d = getDepth(id);
+      if (d > maxD) maxD = d;
+    });
+    return maxD;
+  }
+
+  function getSiblings(id) {
+    const n = state.nodes[id];
+    if (!n || !n.parentId || !state.nodes[n.parentId]) return [];
+    return state.nodes[n.parentId].children.filter(cid => cid !== id);
+  }
+
+  // 有効遷移確率を計算（自動正規化）
+  function computeEffectiveProbs(nodeId) {
+    const node = state.nodes[nodeId];
+    if (!node) return { child: 0, parent: 0, stay: 1, sibling: 0, weights: { child:0, parent:0, stay:100, sibling:0 }, notes: [] };
+
+    const raw = node.customWeights || state.globalWeights;
+    const hasChild = node.children.length > 0;
+    const hasParent = Boolean(node.parentId && state.nodes[node.parentId]);
+    const siblings = getSiblings(nodeId);
+    const hasSibling = siblings.length > 0;
+
+    let wC = hasChild ? Math.max(0, raw.child) : 0;
+    let wP = hasParent ? Math.max(0, raw.parent) : 0;
+    let wS = Math.max(0, raw.stay);
+    let wB = hasSibling ? Math.max(0, raw.sibling) : 0;
+
+    const notes = [];
+    if (!hasParent && raw.parent > 0) notes.push('Rootのため「↑ 親へ」の重みを他に自動再配分中');
+    if (!hasChild && raw.child > 0) notes.push('葉ノードのため「↓ 子へ」の重みを他に自動再配分中');
+    if (!hasSibling && raw.sibling > 0) notes.push('兄弟ノードがないため「⇄ 兄弟へ」を無効化中');
+
+    const total = wC + wP + wS + wB;
+    if (total <= 0) {
+      return { child: 0, parent: 0, stay: 1, sibling: 0, notes: [...notes, '全ウェイトが0のため「↻ ステイ 100%」になります'] };
+    }
+    return {
+      child: wC / total,
+      parent: wP / total,
+      stay: wS / total,
+      sibling: wB / total,
+      notes
+    };
+  }
+
+  // 子ノード選択（分岐ウェイト考慮）
+  function pickChild(node) {
+    if (!node.children.length) return node.id;
+    if (node.children.length === 1) return node.children[0];
+    const ws = node.children.map(cid => Math.max(1, state.nodes[cid]?.branchWeight ?? 50));
+    const sum = ws.reduce((a, b) => a + b, 0);
+    let r = Math.random() * sum;
+    for (let i = 0; i < node.children.length; i++) {
+      r -= ws[i];
+      if (r <= 0) return node.children[i];
+    }
+    return node.children[node.children.length - 1];
+  }
+
+  // 次ノードを確率抽選
+  function rollNextTransition(fromId) {
+    const node = state.nodes[fromId];
+    if (!node) return { nextId: state.rootId, dir: 'stay', log: 'フォールバック' };
+
+    const probs = computeEffectiveProbs(fromId);
+    const r = Math.random();
+    const rStr = r.toFixed(2);
+
+    if (r < probs.child && node.children.length > 0) {
+      const nextId = pickChild(node);
+      return { nextId, dir: 'down', log: `🎲 ${rStr} → ↓ 子ノード「${state.nodes[nextId].name}」 (${Math.round(probs.child*100)}%)` };
+    } else if (r < probs.child + probs.parent && node.parentId) {
+      const nextId = node.parentId;
+      return { nextId, dir: 'up', log: `🎲 ${rStr} → ↑ 親ノード「${state.nodes[nextId].name}」 (${Math.round(probs.parent*100)}%)` };
+    } else if (r < probs.child + probs.parent + probs.sibling) {
+      const sibs = getSiblings(fromId);
+      if (sibs.length > 0) {
+        const nextId = sibs[Math.floor(Math.random() * sibs.length)];
+        return { nextId, dir: 'sibling', log: `🎲 ${rStr} → ⇄ 兄弟ノード「${state.nodes[nextId].name}」 (${Math.round(probs.sibling*100)}%)` };
+      }
+    }
+    return { nextId: fromId, dir: 'stay', log: `🎲 ${rStr} → ↻ ステイ（継続） (${Math.round(probs.stay*100)}%)` };
+  }
+
+  // ==================== 自動バランス垂直ツリーレイアウト ====================
+  let layoutPositions = {}; // id -> { x, y, depth }
+
+  function computeLayout() {
+    const subtreeWidths = {};
+    function measure(id) {
+      const node = state.nodes[id];
+      if (!node || node.children.length === 0) {
+        subtreeWidths[id] = NODE_W;
+        return NODE_W;
+      }
+      let sum = 0;
+      node.children.forEach((cid, i) => {
+        sum += measure(cid);
+        if (i > 0) sum += H_GAP;
+      });
+      subtreeWidths[id] = Math.max(NODE_W, sum);
+      return subtreeWidths[id];
+    }
+
+    const totalW = measure(state.rootId);
+    const maxD = getMaxDepth();
+    const stageW = Math.max(totalW + SIDE_PAD * 2, document.getElementById('treeScroll').clientWidth || 720);
+    const stageH = TOP_PAD + (maxD + 1) * LEVEL_H - (LEVEL_H - NODE_H) + BOTTOM_PAD;
+
+    const positions = {};
+    function place(id, centerX, depth) {
+      positions[id] = { x: centerX, y: TOP_PAD + depth * LEVEL_H, depth };
+      const node = state.nodes[id];
+      if (!node || node.children.length === 0) return;
+
+      let childrenTotal = 0;
+      node.children.forEach((cid, i) => {
+        childrenTotal += subtreeWidths[cid];
+        if (i > 0) childrenTotal += H_GAP;
+      });
+      let cursorX = centerX - childrenTotal / 2;
+      node.children.forEach(cid => {
+        const w = subtreeWidths[cid];
+        place(cid, cursorX + w / 2, depth + 1);
+        cursorX += w + H_GAP;
+      });
+    }
+
+    place(state.rootId, stageW / 2, 0);
+    layoutPositions = positions;
+    return { positions, stageW, stageH, maxD };
+  }
+
+  // ==================== ツリー描画 ====================
+  function renderTree() {
+    const stage = document.getElementById('treeStage');
+    const guides = document.getElementById('depthGuides');
+    const svg = document.getElementById('treeSvg');
+    const layer = document.getElementById('nodesLayer');
+
+    const { positions, stageW, stageH, maxD } = computeLayout();
+    stage.style.width = stageW + 'px';
+    stage.style.height = stageH + 'px';
+    stage.style.transform = `scale(${state.zoom})`;
+
+    // 深さガイドライン
+    guides.innerHTML = '';
+    for (let d = 0; d <= maxD; d++) {
+      const dc = getDepthColor(d);
+      const guide = document.createElement('div');
+      guide.className = 'depth-guide';
+      guide.style.top = (TOP_PAD + d * LEVEL_H + NODE_H / 2) + 'px';
+      guide.innerHTML = `<span class="depth-guide-label mono" style="color:${dc.hex}; border:1px solid ${dc.hex}44;">Depth ${d}${d === 0 ? ' (Root)' : ''}</span>`;
+      guides.appendChild(guide);
+    }
+
+    // SVG エッジ描画
+    svg.setAttribute('viewBox', `0 0 ${stageW} ${stageH}`);
+    svg.setAttribute('width', stageW);
+    svg.setAttribute('height', stageH);
+    let svgHtml = '';
+
+    const activeNode = state.nodes[state.currentId];
+    const activeEdges = new Set();
+    if (activeNode) {
+      if (activeNode.parentId) activeEdges.add(`${activeNode.parentId}->${activeNode.id}`);
+      activeNode.children.forEach(cid => activeEdges.add(`${activeNode.id}->${cid}`));
+    }
+
+    const edgePills = [];
+    const selProbs = computeEffectiveProbs(state.selectedId);
+    const selNode = state.nodes[state.selectedId];
+
+    Object.values(state.nodes).forEach(node => {
+      const pPos = positions[node.id];
+      if (!pPos) return;
+      node.children.forEach(cid => {
+        const cPos = positions[cid];
+        if (!cPos) return;
+        const x1 = pPos.x;
+        const y1 = pPos.y + NODE_H;
+        const x2 = cPos.x;
+        const y2 = cPos.y;
+        const midY = (y1 + y2) / 2;
+        const dPath = `M ${x1} ${y1} C ${x1} ${midY}, ${x2} ${midY}, ${x2} ${y2}`;
+
+        const edgeKey = `${node.id}->${cid}`;
+        const isConnected = activeEdges.has(edgeKey);
+        const isPreview = state.previewNextId && (
+          (state.currentId === node.id && state.previewNextId === cid) ||
+          (state.currentId === cid && state.previewNextId === node.id)
+        );
+        const cCol = getDepthColor(cPos.depth).hex;
+
+        const stroke = isPreview ? '#fde047' : (isConnected ? cCol : '#2b354d');
+        const sw = isPreview ? 3 : (isConnected ? 2.4 : 1.7);
+        const op = isPreview ? 1 : (isConnected ? 0.92 : 0.72);
+        const dash = isPreview ? 'stroke-dasharray="6 4"' : '';
+
+        svgHtml += `<path id="edge_${node.id}_${cid}" d="${dPath}" fill="none" stroke="${stroke}" stroke-width="${sw}" stroke-opacity="${op}" ${dash} />`;
+
+        // 選択中ノードに接続するエッジに確率ピル表示
+        if (selNode && selNode.id === node.id && selProbs.child > 0) {
+          const ws = node.children.map(id => Math.max(1, state.nodes[id]?.branchWeight ?? 50));
+          const wSum = ws.reduce((a, b) => a + b, 0);
+          const idx = node.children.indexOf(cid);
+          const pct = Math.round(selProbs.child * (ws[idx] / wSum) * 100);
+          edgePills.push({ x: (x1 + x2) / 2, y: (y1 + y2) / 2 - 4, text: `↓ ${pct}%`, cls: 'down' });
+        } else if (selNode && selNode.id === cid && selProbs.parent > 0) {
+          const pct = Math.round(selProbs.parent * 100);
+          edgePills.push({ x: (x1 + x2) / 2, y: (y1 + y2) / 2 - 4, text: `↑ ${pct}%`, cls: 'up' });
+        }
+      });
+    });
+
+    svg.innerHTML = svgHtml;
+
+    // ノードカード描画
+    layer.innerHTML = '';
+    Object.values(state.nodes).forEach(node => {
+      const pos = positions[node.id];
+      if (!pos) return;
+      const dc = getDepthColor(pos.depth);
+      const card = document.createElement('div');
+      card.className = 'node-card';
+      card.dataset.nodeId = node.id;
+      card.style.left = (pos.x - NODE_W / 2) + 'px';
+      card.style.top = pos.y + 'px';
+      card.style.setProperty('--node-color', dc.hex);
+      card.style.setProperty('--node-glow', dc.glow);
+      card.style.borderColor = `${dc.hex}88`;
+
+      if (node.id === state.selectedId) card.classList.add('selected');
+      if (node.id === state.currentId) card.classList.add('playing');
+      if (node.id === state.queuedId) card.classList.add('queued');
+      if (node.id === state.previewNextId && node.id !== state.currentId) card.classList.add('preview-target');
+
+      const srcLabel = node.source === 'wav' ? 'WAV' : (node.source === 'midi' ? 'MIDI' : 'SYNTH');
+      const srcCls = node.source === 'wav' ? 'wav' : (node.source === 'midi' ? 'midi' : '');
+
+      card.innerHTML = `
+        <div class="node-top">
+          <div class="node-name" title="${escapeHtml(node.name)}">${escapeHtml(node.name)}</div>
+          <div class="node-badges">
+            <span class="chip chip-src ${srcCls}">${srcLabel}</span>
+            <span class="chip chip-depth mono" style="background:${dc.hex}">D${pos.depth}</span>
+          </div>
+        </div>
+        <div class="node-mini-wrap">
+          ${node.source === 'wav' && node.wav ? buildMiniWaveHtml(node, dc.hex) : buildMiniGridHtml(node)}
+          <div class="mini-playhead" id="ph_${node.id}"></div>
+        </div>
+        <button class="node-add-child" title="このノードの下に子を追加">＋ 子</button>
+      `;
+
+      // クリックで選択 / ダブルクリックで次小節ジャンプ
+      card.addEventListener('click', (e) => {
+        if (e.target.closest('.node-add-child')) {
+          e.stopPropagation();
+          addChildNode(node.id, false);
+          return;
+        }
+        state.selectedId = node.id;
+        renderAll();
+      });
+      card.addEventListener('dblclick', (e) => {
+        e.stopPropagation();
+        queueJump(node.id);
+      });
+
+      layer.appendChild(card);
+    });
+
+    // エッジ確率ピルを追加
+    edgePills.forEach(ep => {
+      const el = document.createElement('div');
+      el.className = `edge-pill mono ${ep.cls}`;
+      el.style.left = ep.x + 'px';
+      el.style.top = ep.y + 'px';
+      el.textContent = ep.text;
+      layer.appendChild(el);
+    });
+  }
+
+  function buildMiniGridHtml(node) {
+    const pat = (node.source === 'midi' && node.midiPattern) ? node.midiPattern : node.pattern;
+    let html = '<div class="mini-grid">';
+    for (let t = 0; t < 6; t++) {
+      html += '<div class="mini-row">';
+      for (let s = 0; s < 16; s++) {
+        const v = pat[t][s];
+        const cls = v === 3 ? 'accent' : (v === 2 ? 'on' : (v === 1 ? 'ghost' : ''));
+        html += `<div class="mini-cell ${cls}"></div>`;
+      }
+      html += '</div>';
+    }
+    html += '</div>';
+    return html;
+  }
+
+  function buildMiniWaveHtml(node, color) {
+    const peaks = node.wav?.peaks || [];
+    if (!peaks.length) return '';
+    const w = 138, h = 32;
+    let d = '';
+    for (let i = 0; i < peaks.length; i++) {
+      const x = (i / (peaks.length - 1)) * w;
+      const amp = Math.max(1, peaks[i] * (h / 2 - 1));
+      d += `M${x.toFixed(1)},${(h/2 - amp).toFixed(1)} L${x.toFixed(1)},${(h/2 + amp).toFixed(1)} `;
+    }
+    return `<svg class="mini-wave" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none"><path d="${d}" stroke="${color}" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+  }
+
+  // エッジ上を光る玉が移動するアニメーション
+  function animateTransitionPulse(fromId, toId, dir) {
+    if (dir === 'stay' || fromId === toId) {
+      const card = document.querySelector(`.node-card[data-node-id="${toId}"]`);
+      if (card) {
+        const ring = document.createElement('div');
+        ring.className = 'stay-ring';
+        card.appendChild(ring);
+        setTimeout(() => ring.remove(), 600);
+      }
+      return;
+    }
+
+    const svg = document.getElementById('treeSvg');
+    let edge = document.getElementById(`edge_${fromId}_${toId}`);
+    let reverse = false;
+    if (!edge) {
+      edge = document.getElementById(`edge_${toId}_${fromId}`);
+      reverse = true;
+    }
+
+    const pFrom = layoutPositions[fromId];
+    const pTo = layoutPositions[toId];
+    if (!pFrom || !pTo) return;
+
+    const ns = 'http://www.w3.org/2000/svg';
+    const orb = document.createElementNS(ns, 'circle');
+    orb.setAttribute('r', '6');
+    const col = dir === 'up' ? '#fbbf24' : (dir === 'down' ? '#38bdf8' : '#a78bfa');
+    orb.setAttribute('fill', col);
+    orb.style.filter = `drop-shadow(0 0 8px ${col})`;
+    svg.appendChild(orb);
+
+    const start = performance.now();
+    const dur = 420;
+    const len = edge ? edge.getTotalLength() : 0;
+
+    function tick(now) {
+      const t = Math.min(1, (now - start) / dur);
+      const ease = 1 - Math.pow(1 - t, 3);
+      if (edge && len > 0) {
+        const pt = edge.getPointAtLength(reverse ? len * (1 - ease) : len * ease);
+        orb.setAttribute('cx', pt.x);
+        orb.setAttribute('cy', pt.y);
+      } else {
+        orb.setAttribute('cx', pFrom.x + (pTo.x - pFrom.x) * ease);
+        orb.setAttribute('cy', (pFrom.y + NODE_H/2) + (pTo.y - pFrom.y) * ease);
+      }
+      orb.setAttribute('opacity', String(1 - t * 0.4));
+      if (t < 1) requestAnimationFrame(tick);
+      else orb.remove();
+    }
+    requestAnimationFrame(tick);
+  }
+
+  // ==================== インスペクター描画 ====================
+  function renderInspector() {
+    const node = state.nodes[state.selectedId];
+    if (!node) return;
+    const d = getDepth(node.id);
+    const dc = getDepthColor(d);
+
+    document.getElementById('inspColorBar').style.background = dc.hex;
+    document.getElementById('inspNameInput').value = node.name;
+    const chip = document.getElementById('inspDepthChip');
+    chip.textContent = `D${d}`;
+    chip.style.background = dc.hex;
+    document.getElementById('inspDeleteBtn').disabled = (node.id === state.rootId);
+
+    // ソース切替ボタン
+    document.querySelectorAll('.seg-btn[data-src]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.src === node.source);
+    });
+    const srcBadge = document.getElementById('inspSourceBadge');
+    srcBadge.textContent = node.source === 'wav' ? 'WAV' : (node.source === 'midi' ? 'MIDI' : 'SYNTH');
+    srcBadge.className = `chip chip-src ${node.source === 'wav' ? 'wav' : (node.source === 'midi' ? 'midi' : '')}`;
+
+    document.getElementById('srcSynthPanel').style.display = node.source === 'synth' ? 'flex' : 'none';
+    document.getElementById('srcWavPanel').style.display = node.source === 'wav' ? 'flex' : 'none';
+    document.getElementById('srcMidiPanel').style.display = node.source === 'midi' ? 'flex' : 'none';
+
+    renderSeqGrid(node);
+    renderWavPanel(node);
+    renderMidiPanel(node);
+    renderProbPanel(node);
+  }
+
+  function renderSeqGrid(node) {
+    const wrap = document.getElementById('seqGrid');
+    let html = '<div class="seq-nums"><span></span>';
+    for (let s = 0; s < 16; s++) {
+      html += `<span class="mono ${s % 4 === 0 ? 'beat-start' : ''}">${s + 1}</span>`;
+    }
+    html += '</div>';
+
+    TRACKS.forEach((tr, tIdx) => {
+      const muted = state.mutedTracks[tIdx];
+      html += `<div class="seq-row">`;
+      html += `<div class="track-lbl"><span>${tr.name}</span><button class="mute-btn ${muted ? 'muted' : ''}" data-mute="${tIdx}">M</button></div>`;
+      for (let s = 0; s < 16; s++) {
+        const v = node.pattern[tIdx][s];
+        const vCls = v === 1 ? 'v1' : (v === 2 ? 'v2' : (v === 3 ? 'v3' : ''));
+        const bCls = s % 4 === 0 ? 'beat-start' : '';
+        const nowCls = (state.isPlaying && state.currentId === node.id && state.currentStep === s) ? 'col-now' : '';
+        html += `<div class="step-btn ${vCls} ${bCls} ${nowCls}" data-t="${tIdx}" data-s="${s}"></div>`;
+      }
+      html += `</div>`;
+    });
+
+    wrap.innerHTML = html;
+
+    wrap.querySelectorAll('.mute-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const idx = Number(btn.dataset.mute);
+        state.mutedTracks[idx] = !state.mutedTracks[idx];
+        renderSeqGrid(node);
+      });
+    });
+
+    wrap.querySelectorAll('.step-btn').forEach(cell => {
+      const t = Number(cell.dataset.t);
+      const s = Number(cell.dataset.s);
+      cell.addEventListener('click', (e) => {
+        if (e.shiftKey) {
+          // Normal(2) -> Accent(3) -> Ghost(1) -> OFF(0)
+          const cur = node.pattern[t][s];
+          node.pattern[t][s] = cur === 2 ? 3 : (cur === 3 ? 1 : (cur === 1 ? 0 : 2));
+        } else {
+          node.pattern[t][s] = node.pattern[t][s] > 0 ? 0 : 2;
+        }
+        renderSeqGrid(node);
+        renderTree();
+      });
+      cell.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+        const cur = node.pattern[t][s];
+        node.pattern[t][s] = cur === 0 ? 3 : (cur === 3 ? 1 : (cur === 1 ? 2 : 0));
+        renderSeqGrid(node);
+        renderTree();
+      });
+    });
+  }
+
+  function renderWavPanel(node) {
+    const info = document.getElementById('wavInfoBadge');
+    const canvas = document.getElementById('wavCanvas');
+    const ctx = canvas.getContext('2d');
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    if (!node.wav) {
+      info.textContent = '未読み込み';
+      ctx.fillStyle = '#5c667d';
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('音声ファイル未設定', canvas.width / 2, canvas.height / 2 + 4);
+      return;
+    }
+
+    const barDur = getBarDuration();
+    const rate = node.wav.stretch ? (node.wav.duration / barDur) : 1;
+    info.textContent = `${node.wav.duration.toFixed(2)}秒 (x${rate.toFixed(2)})`;
+    document.getElementById('wavStretchChk').checked = node.wav.stretch;
+    document.getElementById('wavVolSlider').value = Math.round((node.wav.volume ?? 1) * 100);
+    document.getElementById('wavVolLabel').textContent = Math.round((node.wav.volume ?? 1) * 100) + '%';
+
+    const dc = getDepthColor(getDepth(node.id));
+    const peaks = node.wav.peaks || [];
+    ctx.strokeStyle = dc.hex;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    for (let i = 0; i < peaks.length; i++) {
+      const x = (i / Math.max(1, peaks.length - 1)) * canvas.width;
+      const amp = Math.max(1, peaks[i] * (canvas.height / 2 - 4));
+      ctx.moveTo(x, canvas.height / 2 - amp);
+      ctx.lineTo(x, canvas.height / 2 + amp);
+    }
+    ctx.stroke();
+  }
+
+  function renderMidiPanel(node) {
+    const info = document.getElementById('midiInfoBadge');
+    const summary = document.getElementById('midiSummary');
+    const applyBtn = document.getElementById('midiApplyBtn');
+
+    if (!node.midiMeta) {
+      info.textContent = '未読み込み';
+      summary.style.display = 'none';
+      applyBtn.disabled = true;
+      return;
+    }
+    info.textContent = `${node.midiMeta.fileName}`;
+    summary.style.display = 'block';
+    summary.innerHTML = `<b>読込完了:</b> ${escapeHtml(node.midiMeta.fileName)}<br>
+      フォーマット ${node.midiMeta.format} / PPQ ${node.midiMeta.ppq} / 検出ノート ${node.midiMeta.noteCount}件<br>
+      マッピング済みトラック: ${node.midiMeta.tracks.join(', ') || 'なし'}`;
+    applyBtn.disabled = false;
+  }
+
+  function renderProbPanel(node) {
+    const isCustom = Boolean(node.customWeights);
+    document.getElementById('probUseGlobalBtn').classList.toggle('active', !isCustom);
+    document.getElementById('probUseCustomBtn').classList.toggle('active', isCustom);
+    document.getElementById('probScopeLabel').textContent = isCustom ? 'ノード独自' : 'グローバル';
+
+    const w = node.customWeights || state.globalWeights;
+    document.getElementById('wChildSlider').value = w.child;
+    document.getElementById('wChildVal').textContent = w.child;
+    document.getElementById('wParentSlider').value = w.parent;
+    document.getElementById('wParentVal').textContent = w.parent;
+    document.getElementById('wStaySlider').value = w.stay;
+    document.getElementById('wStayVal').textContent = w.stay;
+    document.getElementById('wSiblingSlider').value = w.sibling;
+    document.getElementById('wSiblingVal').textContent = w.sibling;
+
+    const eff = computeEffectiveProbs(node.id);
+    const pc = Math.round(eff.child * 100);
+    const pp = Math.round(eff.parent * 100);
+    const ps = Math.round(eff.stay * 100);
+    const pb = Math.round(eff.sibling * 100);
+
+    document.getElementById('pBarChild').style.width = pc + '%';
+    document.getElementById('pBarParent').style.width = pp + '%';
+    document.getElementById('pBarStay').style.width = ps + '%';
+    document.getElementById('pBarSibling').style.width = pb + '%';
+
+    document.getElementById('probEffectiveText').innerHTML = `
+      <span><b style="color:#38bdf8">↓ 子 ${pc}%</b></span>
+      <span><b style="color:#f59e0b">↑ 親 ${pp}%</b></span>
+      <span><b style="color:#10b981">↻ ステイ ${ps}%</b></span>
+      <span><b style="color:#a78bfa">⇄ 兄弟 ${pb}%</b></span>
+    `;
+
+    const noteEl = document.getElementById('probTopologyNote');
+    if (eff.notes.length) {
+      noteEl.style.display = 'block';
+      noteEl.textContent = eff.notes.join(' / ');
+    } else {
+      noteEl.style.display = 'none';
+    }
+
+    // 子ノード分岐ウェイト
+    const bwCard = document.getElementById('branchWeightsCard');
+    const bwList = document.getElementById('branchWeightsList');
+    if (node.children.length >= 2) {
+      bwCard.style.display = 'flex';
+      const total = node.children.reduce((acc, cid) => acc + Math.max(1, state.nodes[cid]?.branchWeight ?? 50), 0);
+      bwList.innerHTML = '';
+      node.children.forEach(cid => {
+        const ch = state.nodes[cid];
+        const wVal = Math.max(1, ch.branchWeight ?? 50);
+        const pct = Math.round((wVal / total) * 100);
+        const row = document.createElement('div');
+        row.className = 'prob-row';
+        row.style.gridTemplateColumns = '106px 1fr 42px';
+        row.innerHTML = `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escapeHtml(ch.name)}">${escapeHtml(ch.name)}</span>
+          <input type="range" min="1" max="100" value="${wVal}">
+          <span class="mono" style="text-align:right;">${pct}%</span>`;
+        row.querySelector('input').addEventListener('input', (e) => {
+          ch.branchWeight = Number(e.target.value);
+          renderProbPanel(node);
+          renderTree();
+        });
+        bwList.appendChild(row);
+      });
+    } else {
+      bwCard.style.display = 'none';
+    }
+
+    document.getElementById('previewRollChk').checked = state.previewRoll;
+  }
+
+  function renderHistory() {
+    const trail = document.getElementById('historyTrail');
+    const recent = state.history.slice(-14);
+    let html = '';
+    recent.forEach((item, i) => {
+      if (i > 0) {
+        const sym = item.dir === 'down' ? '↓' : (item.dir === 'up' ? '↑' : (item.dir === 'sibling' ? '⇄' : '↻'));
+        html += `<span class="trail-arrow">${sym}</span>`;
+      }
+      const dc = getDepthColor(item.depth);
+      html += `<span class="trail-pill" style="--pill-color:${dc.hex};">${escapeHtml(item.name)}</span>`;
+    });
+    trail.innerHTML = html;
+    trail.scrollLeft = trail.scrollWidth;
+    document.getElementById('decisionLog').textContent = state.lastDecision;
+  }
+
+  function renderAll() {
+    renderTree();
+    renderInspector();
+    renderHistory();
+  }
+
+  // ==================== ノード編集操作 ====================
+  function addChildNode(parentId, duplicate = false) {
+    const parent = state.nodes[parentId];
+    if (!parent) return;
+    const id = 'n' + (++state.idSeq);
+    const d = getDepth(parentId) + 1;
+    const idx = parent.children.length + 1;
+    const name = duplicate ? `${parent.name} 複製` : `D${d}-${idx}`;
+    const pat = duplicate ? clonePattern(parent.pattern) : generateDepthPattern(d);
+    const node = makeNode(id, name, parentId, pat);
+    state.nodes[id] = node;
+    parent.children.push(id);
+    state.selectedId = id;
+    toast(`「${name}」を追加しました`);
+    renderAll();
+  }
+
+  function deleteNode(nodeId) {
+    if (nodeId === state.rootId) return;
+    const node = state.nodes[nodeId];
+    if (!node) return;
+    const parentId = node.parentId;
+    const parent = state.nodes[parentId];
+
+    // 子ノードを親に再接続
+    if (parent) {
+      parent.children = parent.children.filter(id => id !== nodeId);
+      node.children.forEach(cid => {
+        if (state.nodes[cid]) {
+          state.nodes[cid].parentId = parentId;
+          parent.children.push(cid);
+        }
+      });
+    }
+    delete state.nodes[nodeId];
+    if (state.selectedId === nodeId) state.selectedId = parentId || state.rootId;
+    if (state.currentId === nodeId) state.currentId = parentId || state.rootId;
+    if (state.queuedId === nodeId) state.queuedId = null;
+    if (state.previewNextId === nodeId) state.previewNextId = null;
+    toast('ノードを削除しました（子ノードは親へ引き継ぎ）');
+    renderAll();
+  }
+
+  function queueJump(nodeId) {
+    if (!state.nodes[nodeId]) return;
+    if (!state.isPlaying) {
+      state.currentId = nodeId;
+      state.selectedId = nodeId;
+      renderAll();
+      toast(`開始ノードを「${state.nodes[nodeId].name}」に設定`);
+      return;
+    }
+    state.queuedId = nodeId;
+    state.previewNextId = nodeId;
+    renderTree();
+    toast(`次の小節で「${state.nodes[nodeId].name}」へ移動します`);
+  }
+
+  function generateDepthPattern(depth) {
+    const pat = emptyPattern();
+    const density = Math.min(0.85, 0.25 + depth * 0.16);
+    for (let s = 0; s < 16; s++) {
+      if (s === 0 || (s === 8 && Math.random() < 0.7)) pat[0][s] = 3;
+      else if (s % 2 === 0 && Math.random() < density * 0.45) pat[0][s] = 2;
+
+      if (s === 4 || s === 12) pat[1][s] = 3;
+      else if (depth >= 2 && Math.random() < density * 0.28) pat[1][s] = 1;
+
+      if (s % 2 === 0 && Math.random() < 0.65 + density * 0.3) pat[2][s] = 2;
+      else if (depth >= 1 && Math.random() < density * 0.5) pat[2][s] = 1;
+
+      if ((s === 6 || s === 14) && Math.random() < density * 0.6) pat[3][s] = 2;
+      if ((s === 2 || s === 10) && Math.random() < density * 0.4) pat[4][s] = 2;
+      if (depth >= 3 && s >= 12 && Math.random() < 0.55) pat[5][s] = Math.random() < 0.4 ? 3 : 2;
+    }
+    return pat;
+  }
+
+  // ==================== Web Audio API エンジン ====================
+  let audioCtx = null;
+  let masterGain = null;
+  let compressor = null;
+  let noiseBuffer = null;
+  let openHatGainRef = null;
+  let activeWavNodes = [];
+
+  function initAudio() {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      audioCtx = new AC();
+      compressor = audioCtx.createDynamicsCompressor();
+      compressor.threshold.value = -12;
+      compressor.knee.value = 10;
+      compressor.ratio.value = 4;
+      compressor.attack.value = 0.003;
+      compressor.release.value = 0.14;
+
+      masterGain = audioCtx.createGain();
+      masterGain.gain.value = state.volume;
+      compressor.connect(masterGain);
+      masterGain.connect(audioCtx.destination);
+
+      const len = audioCtx.sampleRate * 1.2;
+      noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function velGain(v) {
+    return v === 3 ? 1.18 : (v === 1 ? 0.38 : 0.82);
+  }
+
+  function trigDrum(trackIdx, time, vel) {
+    const gScale = velGain(vel);
+    if (trackIdx === 0) {
+      // BD
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(vel === 3 ? 168 : 148, time);
+      osc.frequency.exponentialRampToValueAtTime(44, time + 0.09);
+      gain.gain.setValueAtTime(0.95 * gScale, time);
+      gain.gain.exponentialRampToValueAtTime(0.001, time + 0.3);
+      osc.connect(gain); gain.connect(compressor);
+      osc.start(time); osc.stop(time + 0.32);
+    } else if (trackIdx === 1) {
+      // SD
+      const src = audioCtx.createBufferSource();
+      src.buffer = noiseBuffer;
+      const hp = audioCtx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 1100;
+      const ng = audioCtx.createGain();
+      ng.gain.setValueAtTime(0.6 * gScale, time);
+      ng.gain.exponentialRampToValueAtTime(0.001, time + 0.17);
+      src.connect(hp); hp.connect(ng); ng.connect(compressor);
+      src.start(time); src.stop(time + 0.19);
+
+      const osc = audioCtx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(195, time);
+      osc.frequency.exponentialRampToValueAtTime(112, time + 0.07);
+      const og = audioCtx.createGain();
+      og.gain.setValueAtTime(0.45 * gScale, time);
+      og.gain.exponentialRampToValueAtTime(0.001, time + 0.11);
+      osc.connect(og); og.connect(compressor);
+      osc.start(time); osc.stop(time + 0.13);
+    } else if (trackIdx === 2) {
+      // CH (Open Hat チョーク)
+      if (openHatGainRef) {
+        try {
+          openHatGainRef.gain.cancelScheduledValues(time);
+          openHatGainRef.gain.setValueAtTime(0.0001, time);
+        } catch {}
+      }
+      const src = audioCtx.createBufferSource();
+      src.buffer = noiseBuffer;
+      const hp = audioCtx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 7200;
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.28 * gScale, time);
+      g.gain.exponentialRampToValueAtTime(0.001, time + (vel === 3 ? 0.075 : 0.048));
+      src.connect(hp); hp.connect(g); g.connect(compressor);
+      src.start(time); src.stop(time + 0.085);
+    } else if (trackIdx === 3) {
+      // OH
+      const src = audioCtx.createBufferSource();
+      src.buffer = noiseBuffer;
+      const hp = audioCtx.createBiquadFilter();
+      hp.type = 'highpass'; hp.frequency.value = 6500;
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.26 * gScale, time);
+      g.gain.exponentialRampToValueAtTime(0.001, time + 0.28);
+      src.connect(hp); hp.connect(g); g.connect(compressor);
+      src.start(time); src.stop(time + 0.31);
+      openHatGainRef = g;
+    } else if (trackIdx === 4) {
+      // CP / Rim
+      [0, 0.011, 0.023].forEach((off, i) => {
+        const src = audioCtx.createBufferSource();
+        src.buffer = noiseBuffer;
+        const bp = audioCtx.createBiquadFilter();
+        bp.type = 'bandpass'; bp.frequency.value = 1450; bp.Q.value = 1.6;
+        const g = audioCtx.createGain();
+        g.gain.setValueAtTime((i === 2 ? 0.42 : 0.26) * gScale, time + off);
+        g.gain.exponentialRampToValueAtTime(0.001, time + off + (i === 2 ? 0.14 : 0.025));
+        src.connect(bp); bp.connect(g); g.connect(compressor);
+        src.start(time + off); src.stop(time + off + 0.16);
+      });
+    } else if (trackIdx === 5) {
+      // TM / Perc
+      const osc = audioCtx.createOscillator();
+      osc.type = 'triangle';
+      const baseF = vel === 3 ? 210 : (vel === 1 ? 155 : 180);
+      osc.frequency.setValueAtTime(baseF, time);
+      osc.frequency.exponentialRampToValueAtTime(baseF * 0.56, time + 0.14);
+      const g = audioCtx.createGain();
+      g.gain.setValueAtTime(0.55 * gScale, time);
+      g.gain.exponentialRampToValueAtTime(0.001, time + 0.18);
+      osc.connect(g); g.connect(compressor);
+      osc.start(time); osc.stop(time + 0.2);
+    }
+  }
+
+  function trigWavBar(node, startTime, barDur) {
+    if (!node.wav || !node.wav.buffer) return;
+    const src = audioCtx.createBufferSource();
+    src.buffer = node.wav.buffer;
+    const rate = node.wav.stretch ? (node.wav.duration / barDur) : 1;
+    src.playbackRate.setValueAtTime(Math.max(0.25, Math.min(4, rate)), startTime);
+
+    const g = audioCtx.createGain();
+    const vol = node.wav.volume ?? 1;
+    g.gain.setValueAtTime(0.001, startTime);
+    g.gain.linearRampToValueAtTime(vol, startTime + 0.008);
+    g.gain.setValueAtTime(vol, startTime + Math.max(0.02, barDur - 0.025));
+    g.gain.linearRampToValueAtTime(0.0001, startTime + barDur);
+
+    src.connect(g);
+    g.connect(compressor);
+    src.start(startTime);
+    src.stop(startTime + barDur + 0.03);
+    activeWavNodes.push(src);
+    src.onended = () => { activeWavNodes = activeWavNodes.filter(s => s !== src); };
+  }
+
+  // ==================== ルックアヘッド・スケジューラ ====================
+  let schedTimer = null;
+  let rafId = null;
+  let nextStepTime = 0;
+  let schedStep = 0;
+  let barStartAudioTime = 0;
+  let uiQueue = []; // { time, type, step, barCount, fromId, toId, dir, log }
+  let pendingRoll = null;
+
+  function getBarDuration() {
+    return (60 / state.bpm) * 4;
+  }
+
+  function getStepDuration(stepIdx) {
+    const base16 = getBarDuration() / 16;
+    const swingRatio = (state.swing / 100) * 0.6;
+    return stepIdx % 2 === 0 ? base16 * (1 + swingRatio) : base16 * (1 - swingRatio);
+  }
+
+  function scheduleTick() {
+    if (!state.isPlaying || !audioCtx) return;
+    const lookahead = 0.1;
+
+    while (nextStepTime < audioCtx.currentTime + lookahead) {
+      const barDur = getBarDuration();
+
+      // 小節頭 (step 0)
+      if (schedStep === 0) {
+        barStartAudioTime = nextStepTime;
+        const curNode = state.nodes[state.currentId];
+        if (curNode && curNode.source === 'wav' && curNode.wav) {
+          trigWavBar(curNode, nextStepTime, barDur);
+        }
+      }
+
+      // ステップ発音 (SYNTH / MIDI)
+      const curNode = state.nodes[state.currentId];
+      if (curNode && curNode.source !== 'wav') {
+        const pat = (curNode.source === 'midi' && curNode.midiPattern) ? curNode.midiPattern : curNode.pattern;
+        for (let t = 0; t < 6; t++) {
+          if (state.mutedTracks[t]) continue;
+          const v = pat[t][schedStep];
+          if (v > 0) trigDrum(t, nextStepTime, v);
+        }
+      }
+
+      // UI更新予約
+      uiQueue.push({ time: nextStepTime, type: 'step', step: schedStep, nodeId: state.currentId });
+
+      // 12ステップ目で予告ロール
+      if (schedStep === 11 && state.previewRoll && state.autoWalk && !state.queuedId) {
+        pendingRoll = rollNextTransition(state.currentId);
+        uiQueue.push({ time: nextStepTime, type: 'preview', nextId: pendingRoll.nextId });
+      }
+
+      // 次ステップ時刻計算
+      nextStepTime += getStepDuration(schedStep);
+      schedStep++;
+
+      // 小節末 -> 次ノード遷移
+      if (schedStep >= 16) {
+        schedStep = 0;
+        const fromId = state.currentId;
+        let decision;
+
+        if (state.queuedId && state.nodes[state.queuedId]) {
+          const dFrom = getDepth(fromId), dTo = getDepth(state.queuedId);
+          const dir = state.queuedId === fromId ? 'stay' : (dTo > dFrom ? 'down' : (dTo < dFrom ? 'up' : 'sibling'));
+          decision = { nextId: state.queuedId, dir, log: `手動ジャンプ → 「${state.nodes[state.queuedId].name}」` };
+          state.queuedId = null;
+        } else if (!state.autoWalk) {
+          decision = { nextId: fromId, dir: 'stay', log: '現在ノード固定（ループ試聴中）' };
+        } else if (pendingRoll) {
+          decision = pendingRoll;
+          pendingRoll = null;
+        } else {
+          decision = rollNextTransition(fromId);
+        }
+
+        state.currentId = decision.nextId;
+        state.barCount++;
+        uiQueue.push({
+          time: nextStepTime,
+          type: 'bar',
+          fromId,
+          toId: decision.nextId,
+          dir: decision.dir,
+          log: decision.log,
+          barCount: state.barCount
+        });
+      }
+    }
+  }
+
+  function uiLoop() {
+    if (!state.isPlaying || !audioCtx) return;
+    const now = audioCtx.currentTime;
+
+    while (uiQueue.length > 0 && uiQueue[0].time <= now) {
+      const ev = uiQueue.shift();
+      if (ev.type === 'step') {
+        state.currentStep = ev.step;
+        updateStepLeds(ev.step);
+        const ph = document.getElementById(`ph_${ev.nodeId}`);
+        if (ph) ph.style.left = `${(ev.step / 16) * 100}%`;
+        if (state.selectedId === ev.nodeId) {
+          document.querySelectorAll('#seqGrid .step-btn.col-now').forEach(el => el.classList.remove('col-now'));
+          document.querySelectorAll(`#seqGrid .step-btn[data-s="${ev.step}"]`).forEach(el => el.classList.add('col-now'));
+        }
+      } else if (ev.type === 'preview') {
+        state.previewNextId = ev.nextId;
+        renderTree();
+      } else if (ev.type === 'bar') {
+        state.previewNextId = null;
+        state.lastDecision = ev.log;
+        state.lastTransDir = ev.dir;
+        const n = state.nodes[ev.toId];
+        if (n) {
+          state.history.push({ id: n.id, name: n.name, depth: getDepth(n.id), dir: ev.dir });
+          if (state.history.length > 24) state.history.shift();
+        }
+        document.getElementById('barCounter').textContent = `Bar ${String(ev.barCount).padStart(2, '0')}`;
+        const tb = document.getElementById('transBadge');
+        tb.textContent = ev.dir === 'down' ? '↓ 子へ' : (ev.dir === 'up' ? '↑ 親へ' : (ev.dir === 'sibling' ? '⇄ 兄弟へ' : '↻ ステイ'));
+        renderTree();
+        renderHistory();
+        animateTransitionPulse(ev.fromId, ev.toId, ev.dir);
+      }
+    }
+
+    rafId = requestAnimationFrame(uiLoop);
+  }
+
+  function updateStepLeds(step) {
+    const leds = document.querySelectorAll('#ledStrip .led');
+    leds.forEach((el, i) => el.classList.toggle('on', i === step));
+  }
+
+  function togglePlay() {
+    initAudio();
+    const btn = document.getElementById('playBtn');
+    if (!state.isPlaying) {
+      state.isPlaying = true;
+      schedStep = 0;
+      uiQueue = [];
+      pendingRoll = null;
+      nextStepTime = audioCtx.currentTime + 0.05;
+      schedTimer = setInterval(scheduleTick, 25);
+      uiLoop();
+      btn.textContent = '■ 停止';
+      btn.classList.add('playing');
+    } else {
+      state.isPlaying = false;
+      clearInterval(schedTimer);
+      cancelAnimationFrame(rafId);
+      activeWavNodes.forEach(s => { try { s.stop(); } catch {} });
+      activeWavNodes = [];
+      state.previewNextId = null;
+      state.currentStep = -1;
+      updateStepLeds(-1);
+      document.getElementById('transBadge').textContent = '停止中';
+      btn.textContent = '▶ 再生';
+      btn.classList.remove('playing');
+      renderTree();
+    }
+  }
+
+  // ==================== WAV 読み込み & ピーク生成 ====================
+  async function handleWavFile(file) {
+    const node = state.nodes[state.selectedId];
+    if (!node || !file) return;
+    initAudio();
+    try {
+      const arr = await file.arrayBuffer();
+      const buffer = await audioCtx.decodeAudioData(arr);
+      const data = buffer.getChannelData(0);
+      const bins = 96;
+      const step = Math.max(1, Math.floor(data.length / bins));
+      const peaks = [];
+      for (let i = 0; i < bins; i++) {
+        let max = 0;
+        for (let j = 0; j < step; j++) {
+          const val = Math.abs(data[i * step + j] || 0);
+          if (val > max) max = val;
+        }
+        peaks.push(max);
+      }
+      node.wav = { name: file.name, buffer, duration: buffer.duration, volume: 1.0, stretch: true, peaks };
+      node.source = 'wav';
+      toast(`WAV読込完了: ${file.name}`);
+      renderAll();
+    } catch (err) {
+      toast('音声ファイルのデコードに失敗しました');
+    }
+  }
+
+  // ==================== Pure JS Standard MIDI パーサー ====================
+  function parseMidiFile(buffer, fileName) {
+    const dv = new DataView(buffer);
+    let pos = 0;
+    const readStr = (n) => {
+      let s = '';
+      for (let i = 0; i < n; i++) s += String.fromCharCode(dv.getUint8(pos++));
+      return s;
+    };
+    const readU32 = () => { const v = dv.getUint32(pos); pos += 4; return v; };
+    const readU16 = () => { const v = dv.getUint16(pos); pos += 2; return v; };
+    const readVLQ = () => {
+      let val = 0, b;
+      do {
+        b = dv.getUint8(pos++);
+        val = (val << 7) | (b & 0x7f);
+      } while (b & 0x80 && pos < dv.byteLength);
+      return val;
+    };
+
+    if (readStr(4) !== 'MThd') throw new Error('有効なMIDIヘッダがありません');
+    const hdrLen = readU32();
+    const format = readU16();
+    const nTracks = readU16();
+    const division = readU16();
+    const ppq = division & 0x7fff;
+    pos = 8 + hdrLen;
+
+    const noteMap = {
+      35: 0, 36: 0, // BD
+      38: 1, 40: 1, // SD
+      42: 2, 44: 2, // CH
+      46: 3,        // OH
+      37: 4, 39: 4  // CP / Rim
+    };
+
+    const pat = emptyPattern();
+    let noteCount = 0;
+    const usedTracks = new Set();
+    const ticksPerBar = ppq * 4;
+    const ticksPer16th = ppq / 4;
+
+    for (let t = 0; t < nTracks && pos < dv.byteLength; t++) {
+      if (readStr(4) !== 'MTrk') break;
+      const trkLen = readU32();
+      const trkEnd = Math.min(dv.byteLength, pos + trkLen);
+      let tick = 0;
+      let runningStatus = 0;
+
+      while (pos < trkEnd) {
+        tick += readVLQ();
+        let status = dv.getUint8(pos);
+        if (status & 0x80) {
+          pos++;
+          if (status < 0xf0) runningStatus = status;
+        } else {
+          status = runningStatus;
+        }
+        const type = status & 0xf0;
+        if (status === 0xff) {
+          pos++; // meta type
+          const len = readVLQ();
+          pos += len;
+        } else if (status === 0xf0 || status === 0xf7) {
+          const len = readVLQ();
+          pos += len;
+        } else if (type === 0x90 || type === 0x80) {
+          const note = dv.getUint8(pos++);
+          const vel = dv.getUint8(pos++);
+          if (type === 0x90 && vel > 0 && tick < ticksPerBar) {
+            const slot = Math.min(15, Math.max(0, Math.round(tick / ticksPer16th)));
+            const trIdx = noteMap[note] !== undefined ? noteMap[note] : 5;
+            pat[trIdx][slot] = vel >= 105 ? 3 : (vel <= 50 ? 1 : 2);
+            usedTracks.add(TRACKS[trIdx].name);
+            noteCount++;
+          }
+        } else if (type === 0xc0 || type === 0xd0) {
+          pos += 1;
+        } else {
+          pos += 2;
+        }
+      }
+      pos = trkEnd;
+    }
+
+    return {
+      pattern: pat,
+      meta: { fileName, format, ppq, noteCount, tracks: Array.from(usedTracks) }
+    };
+  }
+
+  // サンプル1小節MIDIを動的生成してダウンロード
+  function downloadSampleMidi() {
+    const ppq = 480;
+    const stepT = ppq / 4; // 120 ticks
+    const events = [
+      [0, 36, 115], [2, 42, 80], [4, 38, 110], [4, 42, 80],
+      [6, 36, 95], [6, 46, 85], [8, 36, 115], [8, 42, 80],
+      [10, 42, 80], [11, 38, 45], [12, 38, 115], [12, 39, 90],
+      [14, 42, 85], [14, 45, 95], [15, 48, 100]
+    ];
+    const vlq = (v) => {
+      const out = [v & 0x7f];
+      while ((v >>= 7) > 0) out.unshift((v & 0x7f) | 0x80);
+      return out;
+    };
+    const trackBytes = [];
+    let lastTick = 0;
+    events.sort((a, b) => a[0] - b[0]).forEach(([s, note, vel]) => {
+      const t = s * stepT;
+      trackBytes.push(...vlq(t - lastTick), 0x99, note, vel);
+      lastTick = t;
+      trackBytes.push(...vlq(20), 0x89, note, 0);
+      lastTick += 20;
+    });
+    trackBytes.push(0x00, 0xff, 0x2f, 0x00);
+
+    const hdr = [
+      0x4d,0x54,0x68,0x64, 0,0,0,6, 0,0, 0,1, (ppq>>8)&255, ppq&255,
+      0x4d,0x54,0x72,0x6b,
+      (trackBytes.length>>24)&255, (trackBytes.length>>16)&255, (trackBytes.length>>8)&255, trackBytes.length&255
+    ];
+    const blob = new Blob([new Uint8Array([...hdr, ...trackBytes])], { type: 'audio/midi' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'treewalk_sample_1bar.mid';
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('サンプルMIDI (treewalk_sample_1bar.mid) をダウンロードしました');
+  }
+
+  // ==================== JSON 保存 / 読込 ====================
+  function exportJson() {
+    const cleanNodes = {};
+    Object.values(state.nodes).forEach(n => {
+      cleanNodes[n.id] = {
+        id: n.id, name: n.name, parentId: n.parentId, children: n.children,
+        source: n.source === 'wav' ? 'synth' : n.source,
+        pattern: n.pattern, midiPattern: n.midiPattern, midiMeta: n.midiMeta,
+        customWeights: n.customWeights, branchWeight: n.branchWeight
+      };
+    });
+    const data = {
+      app: 'TreeWalk Sequencer',
+      bpm: state.bpm, swing: state.swing,
+      globalWeights: state.globalWeights,
+      rootId: state.rootId,
+      nodes: cleanNodes
+    };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'treewalk_preset.json';
+    a.click();
+    URL.revokeObjectURL(url);
+    toast('JSONを保存しました');
+  }
+
+  function importJson(file) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(reader.result);
+        if (!data.nodes || !data.rootId) throw new Error('invalid');
+        state.nodes = data.nodes;
+        state.rootId = data.rootId;
+        state.currentId = data.rootId;
+        state.selectedId = data.rootId;
+        state.bpm = data.bpm || 120;
+        state.swing = data.swing || 0;
+        state.globalWeights = data.globalWeights || state.globalWeights;
+        document.getElementById('bpmSlider').value = state.bpm;
+        document.getElementById('bpmInput').value = state.bpm;
+        document.getElementById('swingSlider').value = state.swing;
+        document.getElementById('swingVal').textContent = state.swing + '%';
+        renderAll();
+        toast('JSONを読み込みました');
+      } catch {
+        toast('JSONの読み込みに失敗しました');
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // ==================== ユーティリティ ====================
+  function escapeHtml(str) {
+    return String(str).replace(/[&<>"']/g, s => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[s]));
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  // ==================== イベント接続 ====================
+  function bindEvents() {
+    // 16ステップLED生成
+    const ledStrip = document.getElementById('ledStrip');
+    for (let i = 0; i < 16; i++) {
+      const led = document.createElement('div');
+      led.className = `led ${i % 4 === 0 ? 'beat' : ''}`;
+      ledStrip.appendChild(led);
+    }
+
+    document.getElementById('playBtn').addEventListener('click', togglePlay);
+    document.getElementById('jumpRootBtn').addEventListener('click', () => queueJump(state.rootId));
+    document.getElementById('modeBtn').addEventListener('click', (e) => {
+      state.autoWalk = !state.autoWalk;
+      e.currentTarget.textContent = state.autoWalk ? '↻ オート探索' : '📌 現在ノード固定';
+      e.currentTarget.classList.toggle('btn-active', state.autoWalk);
+      if (!state.autoWalk) { state.previewNextId = null; renderTree(); }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) {
+        e.preventDefault();
+        togglePlay();
+      }
+    });
+
+    // BPM / Swing / Volume
+    const setBpm = (v) => {
+      v = Math.max(60, Math.min(180, Number(v) || 120));
+      state.bpm = v;
+      document.getElementById('bpmSlider').value = v;
+      document.getElementById('bpmInput').value = v;
+      const n = state.nodes[state.selectedId];
+      if (n && n.source === 'wav') renderWavPanel(n);
+    };
+    document.getElementById('bpmSlider').addEventListener('input', e => setBpm(e.target.value));
+    document.getElementById('bpmInput').addEventListener('change', e => setBpm(e.target.value));
+    document.getElementById('swingSlider').addEventListener('input', e => {
+      state.swing = Number(e.target.value);
+      document.getElementById('swingVal').textContent = state.swing + '%';
+    });
+    document.getElementById('volSlider').addEventListener('input', e => {
+      state.volume = Number(e.target.value) / 100;
+      if (masterGain && audioCtx) masterGain.gain.setTargetAtTime(state.volume, audioCtx.currentTime, 0.02);
+    });
+
+    // プリセット・JSON
+    document.getElementById('presetSelect').addEventListener('change', e => buildPreset(e.target.value));
+    document.getElementById('saveJsonBtn').addEventListener('click', exportJson);
+    document.getElementById('loadJsonBtn').addEventListener('click', () => document.getElementById('loadJsonInput').click());
+    document.getElementById('loadJsonInput').addEventListener('change', e => {
+      if (e.target.files[0]) importJson(e.target.files[0]);
+      e.target.value = '';
+    });
+
+    // ズーム
+    const updateZoom = (z) => {
+      state.zoom = Math.max(0.55, Math.min(1.4, z));
+      document.getElementById('zoomLabel').textContent = Math.round(state.zoom * 100) + '%';
+      document.getElementById('treeStage').style.transform = `scale(${state.zoom})`;
+    };
+    document.getElementById('zoomInBtn').addEventListener('click', () => updateZoom(state.zoom + 0.1));
+    document.getElementById('zoomOutBtn').addEventListener('click', () => updateZoom(state.zoom - 0.1));
+    document.getElementById('zoomFitBtn').addEventListener('click', () => {
+      const { stageW } = computeLayout();
+      const availW = document.getElementById('treeScroll').clientWidth || 720;
+      updateZoom(Math.min(1, availW / stageW));
+    });
+
+    // インスペクター共通ヘッダー
+    document.getElementById('inspNameInput').addEventListener('input', e => {
+      const n = state.nodes[state.selectedId];
+      if (!n) return;
+      n.name = e.target.value;
+      renderTree();
+    });
+    document.getElementById('inspJumpBtn').addEventListener('click', () => queueJump(state.selectedId));
+    document.getElementById('inspAddChildBtn').addEventListener('click', () => addChildNode(state.selectedId, false));
+    document.getElementById('inspDupChildBtn').addEventListener('click', () => addChildNode(state.selectedId, true));
+    document.getElementById('inspDeleteBtn').addEventListener('click', () => deleteNode(state.selectedId));
+
+    // インスペクタータブ
+    const setTab = (tab) => {
+      const isPat = tab === 'pattern';
+      document.getElementById('tabPattern').classList.toggle('active', isPat);
+      document.getElementById('tabProb').classList.toggle('active', !isPat);
+      document.getElementById('panelPattern').style.display = isPat ? 'flex' : 'none';
+      document.getElementById('panelProb').style.display = isPat ? 'none' : 'flex';
+    };
+    document.getElementById('tabPattern').addEventListener('click', () => setTab('pattern'));
+    document.getElementById('tabProb').addEventListener('click', () => setTab('prob'));
+
+    // ソース切替
+    document.querySelectorAll('.seg-btn[data-src]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const n = state.nodes[state.selectedId];
+        if (!n) return;
+        n.source = btn.dataset.src;
+        renderAll();
+      });
+    });
+
+    // パターン編集ユーティリティ
+    document.getElementById('patClearBtn').addEventListener('click', () => {
+      const n = state.nodes[state.selectedId];
+      if (!n) return;
+      n.pattern = emptyPattern(); renderAll();
+    });
+    document.getElementById('patRandBtn').addEventListener('click', () => {
+      const n = state.nodes[state.selectedId];
+      if (!n) return;
+      n.pattern = generateDepthPattern(getDepth(n.id)); renderAll();
+    });
+    document.getElementById('patCopyBtn').addEventListener('click', () => {
+      const n = state.nodes[state.selectedId];
+      if (!n) return;
+      state.clipboardPattern = clonePattern(n.pattern); toast('パターンをコピーしました');
+    });
+    document.getElementById('patPasteBtn').addEventListener('click', () => {
+      const n = state.nodes[state.selectedId];
+      if (!n || !state.clipboardPattern) return toast('コピーされたパターンがありません');
+      n.pattern = clonePattern(state.clipboardPattern); renderAll();
+    });
+    const rotatePat = (dir) => {
+      const n = state.nodes[state.selectedId];
+      if (!n) return;
+      n.pattern = n.pattern.map(row => {
+        const r = row.slice();
+        if (dir < 0) r.push(r.shift()); else r.unshift(r.pop());
+        return r;
+      });
+      renderAll();
+    };
+    document.getElementById('patRotLBtn').addEventListener('click', () => rotatePat(-1));
+    document.getElementById('patRotRBtn').addEventListener('click', () => rotatePat(1));
+    document.getElementById('pat4FloorBtn').addEventListener('click', () => {
+      const n = state.nodes[state.selectedId];
+      if (!n) return;
+      n.pattern[0] = p('X...X...X...X...'); renderAll();
+    });
+    document.getElementById('patFillBtn').addEventListener('click', () => {
+      const n = state.nodes[state.selectedId];
+      if (!n) return;
+      n.pattern[1][12] = 2; n.pattern[1][13] = 2; n.pattern[1][14] = 3; n.pattern[1][15] = 3;
+      n.pattern[5][10] = 2; n.pattern[5][11] = 2; n.pattern[5][13] = 3;
+      renderAll();
+    });
+
+    // WAV UI
+    const wavDz = document.getElementById('wavDropzone');
+    const wavFi = document.getElementById('wavFileInput');
+    wavDz.addEventListener('click', () => wavFi.click());
+    wavDz.addEventListener('dragover', e => { e.preventDefault(); wavDz.classList.add('dragover'); });
+    wavDz.addEventListener('dragleave', () => wavDz.classList.remove('dragover'));
+    wavDz.addEventListener('drop', e => {
+      e.preventDefault(); wavDz.classList.remove('dragover');
+      if (e.dataTransfer.files[0]) handleWavFile(e.dataTransfer.files[0]);
+    });
+    wavFi.addEventListener('change', e => { if (e.target.files[0]) handleWavFile(e.target.files[0]); e.target.value = ''; });
+    document.getElementById('wavStretchChk').addEventListener('change', e => {
+      const n = state.nodes[state.selectedId];
+      if (n && n.wav) { n.wav.stretch = e.target.checked; renderWavPanel(n); }
+    });
+    document.getElementById('wavVolSlider').addEventListener('input', e => {
+      const n = state.nodes[state.selectedId];
+      if (n && n.wav) {
+        n.wav.volume = Number(e.target.value) / 100;
+        document.getElementById('wavVolLabel').textContent = e.target.value + '%';
+      }
+    });
+    document.getElementById('wavPreviewBtn').addEventListener('click', () => {
+      const n = state.nodes[state.selectedId];
+      if (!n || !n.wav) return toast('音声ファイルがありません');
+      initAudio();
+      trigWavBar(n, audioCtx.currentTime, getBarDuration());
+    });
+    document.getElementById('wavRemoveBtn').addEventListener('click', () => {
+      const n = state.nodes[state.selectedId];
+      if (!n) return;
+      n.wav = null; n.source = 'synth'; renderAll();
+    });
+
+    // MIDI UI
+    const midiDz = document.getElementById('midiDropzone');
+    const midiFi = document.getElementById('midiFileInput');
+    const handleMidi = async (file) => {
+      const n = state.nodes[state.selectedId];
+      if (!n || !file) return;
+      try {
+        const buf = await file.arrayBuffer();
+        const res = parseMidiFile(buf, file.name);
+        n.midiPattern = res.pattern;
+        n.midiMeta = res.meta;
+        n.source = 'midi';
+        toast(`MIDI読込完了: ${res.meta.noteCount}ノート`);
+        renderAll();
+      } catch (err) {
+        toast('MIDI解析に失敗しました: ' + err.message);
+      }
+    };
+    midiDz.addEventListener('click', () => midiFi.click());
+    midiDz.addEventListener('dragover', e => { e.preventDefault(); midiDz.classList.add('dragover'); });
+    midiDz.addEventListener('dragleave', () => midiDz.classList.remove('dragover'));
+    midiDz.addEventListener('drop', e => {
+      e.preventDefault(); midiDz.classList.remove('dragover');
+      if (e.dataTransfer.files[0]) handleMidi(e.dataTransfer.files[0]);
+    });
+    midiFi.addEventListener('change', e => { if (e.target.files[0]) handleMidi(e.target.files[0]); e.target.value = ''; });
+    document.getElementById('midiApplyBtn').addEventListener('click', () => {
+      const n = state.nodes[state.selectedId];
+      if (!n || !n.midiPattern) return;
+      n.pattern = clonePattern(n.midiPattern);
+      n.source = 'synth';
+      toast('MIDIノートを内蔵16ステップに取り込みました');
+      renderAll();
+    });
+    document.getElementById('midiSampleBtn').addEventListener('click', downloadSampleMidi);
+    document.getElementById('midiClearBtn').addEventListener('click', () => {
+      const n = state.nodes[state.selectedId];
+      if (!n) return;
+      n.midiPattern = null; n.midiMeta = null; n.source = 'synth'; renderAll();
+    });
+
+    // 探索確率コントロール
+    document.getElementById('probUseGlobalBtn').addEventListener('click', () => {
+      const n = state.nodes[state.selectedId];
+      if (!n) return;
+      n.customWeights = null; renderAll();
+    });
+    document.getElementById('probUseCustomBtn').addEventListener('click', () => {
+      const n = state.nodes[state.selectedId];
+      if (!n) return;
+      if (!n.customWeights) n.customWeights = { ...state.globalWeights };
+      renderAll();
+    });
+    const bindWeight = (id, key) => {
+      document.getElementById(id).addEventListener('input', e => {
+        const n = state.nodes[state.selectedId];
+        if (!n) return;
+        const target = n.customWeights || state.globalWeights;
+        target[key] = Number(e.target.value);
+        renderProbPanel(n);
+        renderTree();
+      });
+    };
+    bindWeight('wChildSlider', 'child');
+    bindWeight('wParentSlider', 'parent');
+    bindWeight('wStaySlider', 'stay');
+    bindWeight('wSiblingSlider', 'sibling');
+    document.getElementById('previewRollChk').addEventListener('change', e => {
+      state.previewRoll = e.target.checked;
+      if (!state.previewRoll) { state.previewNextId = null; renderTree(); }
+    });
+
+    window.addEventListener('resize', () => renderTree());
+  }
+
+  // ==================== 初期化 ====================
+  window.addEventListener('load', () => {
+    bindEvents();
+    buildPreset('breakbeat');
+  });
+})();
+</script>
+</body>
+</html>
